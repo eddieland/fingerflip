@@ -488,6 +488,57 @@ html:has(.sk8) body {
   transform: rotate(2.5deg);
 }
 
+/* The grind being ridden, its points running up, shaking like the board on the rail. */
+.sk8-grind {
+  position: absolute;
+  left: 50%;
+  top: 29%;
+  white-space: nowrap;
+  font-size: clamp(26px, 8vw, 44px);
+  color: rgb(var(--sk-flame-rgb));
+  opacity: 0;
+  transform: translate(-50%, 0) rotate(2deg) scale(0.6);
+  transition:
+    opacity 0.12s,
+    transform 0.18s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+
+.sk8-grind[data-on="1"] {
+  opacity: 1;
+  transform: translate(-50%, 0) rotate(2deg) scale(1);
+  animation: sk8-chatter 0.09s steps(2) infinite;
+}
+
+/* "Hold!": the board is over a rail and the trick thumb is up. Where that thumb is. */
+.sk8-hold {
+  position: absolute;
+  right: 9%;
+  bottom: calc(24% + env(safe-area-inset-bottom));
+  padding: 0.05em 0.5em 0.15em;
+  font-size: 30px;
+  line-height: 1;
+  text-align: center;
+  color: rgb(var(--sk-ink-rgb));
+  background: rgb(var(--sk-tape-rgb));
+  border: 3px solid rgb(var(--sk-ink-rgb));
+  box-shadow: 3px 4px 0 rgb(var(--sk-ink-rgb));
+  opacity: 0;
+  transform: rotate(-4deg) scale(0.7);
+  transition:
+    opacity 0.08s,
+    transform 0.15s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+
+.sk8-hold small {
+  display: block;
+  font-size: 15px;
+}
+
+.sk8-hold[data-on="1"] {
+  opacity: 1;
+  transform: rotate(-4deg) scale(1);
+}
+
 /* Where the thumbs are. */
 .sk8-stick,
 .sk8-thumb {
@@ -687,6 +738,12 @@ html:has(.sk8) body {
   }
 }
 
+@keyframes sk8-chatter {
+  50% {
+    translate: 1px -1px;
+  }
+}
+
 @keyframes sk8-bank {
   0% {
     opacity: 0;
@@ -763,6 +820,7 @@ html:has(.sk8) body {
 
   .sk8-rec,
   .sk8-in,
+  .sk8-grind[data-on="1"],
   .sk8-stamp-still {
     animation: none;
   }

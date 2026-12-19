@@ -114,6 +114,10 @@ export class Sim {
   private grindYaw = 0
   grindTilt = 0
   private grindEntry: ComboEntry | null = null
+  /** Seconds on the current rail. */
+  grindT = 0
+  /** In the air, not holding, with a rail coming up that holding would lock on to: the HUD says so. */
+  railNear = false
   private lastRail: Rail | null = null
   private railCool = 0
   /** How far the board still is from its place on the rail it has just locked on to. */
@@ -212,7 +216,13 @@ export class Sim {
     if (this.mode === 'ride' && !this.manual) this.bank()
   }
 
+  /** What the grind being ridden has earned so far (it pays for as long as it lasts), or 0. */
+  get grindPts() {
+    return this.mode === 'grind' && this.grindEntry ? Math.round(this.grindEntry.pts) : 0
+  }
+
   step(dt: number, inp: Input) {
+    this.railNear = false
     this.railCool -= dt
     this.wallT += dt
     this.wedged -= dt
@@ -539,6 +549,13 @@ export class Sim {
     if (inp.hold && this.vy < 1.5 && this.airT > 0.1 && this.trickProgress() >= 0.7) {
       if (this.findRail(inp)) return
     }
+    // A rail under the board now, or where it will be in a moment, with the thumb up: say to hold.
+    if (!inp.hold) {
+      const lead = 0.22
+      this.railNear =
+        !!this.railUnder(this.x, this.z, this.y, 0.5, 0.7, 0.25) ||
+        !!this.railUnder(this.x + this.vx * lead, this.z + this.vz * lead, this.y + (this.vy - G * lead * 0.5) * lead, 0.5, 0.7, 0.25)
+    }
 
     const ox = this.x
     const oz = this.z
@@ -621,20 +638,31 @@ export class Sim {
   }
 
   private findRail(inp: Input, reach = 0.36): boolean {
+    const r = this.railUnder(this.x, this.z, this.y, reach, 0.28, 0.16)
+    if (!r) return false
+    this.lock(r, this.railAt, inp)
+    return true
+  }
+
+  /** Where along it `railUnder` found its rail, 0 to 1. */
+  private railAt = 0
+
+  /** A rail (not the one just left) within `reach` of x, z, between `under` below y and `over` above it. */
+  private railUnder(x: number, z: number, y: number, reach: number, over: number, under: number): Rail | null {
     for (const r of rails) {
       if (r === this.lastRail && this.railCool > 0) continue
       const dx = r.bx - r.ax
       const dz = r.bz - r.az
-      const t = ((this.x - r.ax) * dx + (this.z - r.az) * dz) / (r.len * r.len)
+      const t = ((x - r.ax) * dx + (z - r.az) * dz) / (r.len * r.len)
       if (t < 0.02 || t > 0.98) continue
-      const d = Math.hypot(this.x - (r.ax + dx * t), this.z - (r.az + dz * t))
+      const d = Math.hypot(x - (r.ax + dx * t), z - (r.az + dz * t))
       if (d > reach) continue
       const ry = r.ay + (r.by - r.ay) * t
-      if (this.y - ry > 0.28 || this.y - ry < -0.16) continue
-      this.lock(r, t, inp)
-      return true
+      if (y - ry > over || y - ry < -under) continue
+      this.railAt = t
+      return r
     }
-    return false
+    return null
   }
 
   private lock(r: Rail, t: number, inp: Input) {
@@ -671,6 +699,7 @@ export class Sim {
     this.railDir = dir
     this.railSpeed = Math.max(Math.abs(along), 2.6)
     this.grind = kind
+    this.grindT = 0
     this.grindEntry = this.add(kind.name, kind.pts)
     this.railOff.x = this.x - (r.ax + (r.bx - r.ax) * t)
     this.railOff.y = this.y - (r.ay + (r.by - r.ay) * t)
@@ -687,6 +716,11 @@ export class Sim {
     this.railSpeed = Math.max(1.4, this.railSpeed + (-G * 0.5 * slope - 0.25) * dt)
     this.railT += (this.railDir * this.railSpeed * dt) / r.len
     this.grindEntry.pts += 170 * dt
+    this.grindT += dt
+    // Its velocity is the rail's, for whatever draws it (the camera leads it, the sparks fly back off it).
+    this.vx = ux * this.railSpeed
+    this.vz = uz * this.railSpeed
+    this.vy = slope * this.railSpeed
     const t = clamp(this.railT, 0, 1)
     // Ease on to the rail from wherever it was caught, then stay exactly on it.
     const k = Math.exp(-22 * dt)

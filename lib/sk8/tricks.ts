@@ -27,17 +27,26 @@ export const flickTricks: Record<Flick, Trick> = {
   ur: { name: 'Hardflip', pts: 260, flip: 1, shuv: -1, wrap: 0, dur: 0.5 },
 }
 
-export type GrindKind = { name: string; pts: number; /** Board's angle off the rail. */ yaw: number; /** Nose-up tilt along the direction of travel. */ tilt: number }
+export type GrindKind = {
+  name: string
+  pts: number
+  /** Board's angle off the rail. */
+  yaw: number
+  /** Nose-up tilt along the direction of travel. */
+  tilt: number
+  /** Where it bears on the rail (where the sparks come off), measured along the rail from the board's middle, ahead positive: the trucks are 0.28 out. */
+  at: number[]
+}
 
 export const grinds = {
-  fifty: { name: '50-50', pts: 100, yaw: 0, tilt: 0 },
-  five0: { name: '5-0', pts: 150, yaw: 0, tilt: 0.3 },
-  nose: { name: 'Nosegrind', pts: 160, yaw: 0, tilt: -0.3 },
-  crooked: { name: 'Crooked', pts: 200, yaw: 0.45, tilt: -0.22 },
-  smith: { name: 'Smith', pts: 220, yaw: -0.45, tilt: 0.22 },
-  board: { name: 'Boardslide', pts: 120, yaw: Math.PI / 2, tilt: 0 },
-  noseslide: { name: 'Noseslide', pts: 150, yaw: Math.PI / 2, tilt: 0 },
-  tailslide: { name: 'Tailslide', pts: 170, yaw: Math.PI / 2, tilt: 0 },
+  fifty: { name: '50-50', pts: 100, yaw: 0, tilt: 0, at: [-0.28, 0.28] },
+  five0: { name: '5-0', pts: 150, yaw: 0, tilt: 0.3, at: [-0.28] },
+  nose: { name: 'Nosegrind', pts: 160, yaw: 0, tilt: -0.3, at: [0.28] },
+  crooked: { name: 'Crooked', pts: 200, yaw: 0.45, tilt: -0.22, at: [0.25] },
+  smith: { name: 'Smith', pts: 220, yaw: -0.45, tilt: 0.22, at: [-0.25] },
+  board: { name: 'Boardslide', pts: 120, yaw: Math.PI / 2, tilt: 0, at: [0] },
+  noseslide: { name: 'Noseslide', pts: 150, yaw: Math.PI / 2, tilt: 0, at: [0] },
+  tailslide: { name: 'Tailslide', pts: 170, yaw: Math.PI / 2, tilt: 0, at: [0] },
 } satisfies Record<string, GrindKind>
 
 /** What a session's score makes you, on the results card. */

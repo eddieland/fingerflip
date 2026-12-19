@@ -41,6 +41,7 @@ export class Audio {
   private rollGain!: GainNode
   private rollFilter!: BiquadFilterNode
   private grindGain!: GainNode
+  private grindFilter!: BiquadFilterNode
   private timer: ReturnType<typeof setInterval> | null = null
   private step = 0
   private nextT = 0
@@ -117,6 +118,7 @@ export class Audio {
     gf.type = 'bandpass'
     gf.frequency.value = 3100
     gf.Q.value = 3.5
+    this.grindFilter = gf
     this.grindGain = loop(gf)
     this.apply()
   }
@@ -214,6 +216,14 @@ export class Audio {
     if (!this.ctx) return
     this.grindGain.gain.setTargetAtTime(on ? 0.34 : 0, this.ctx.currentTime, 0.02)
     if (on) this.burst(2400, 2, 0.08, 0.5)
+  }
+
+  /** Every frame of a grind: the scrape rises with speed, and chatters. */
+  scrape(speed: number) {
+    if (!this.ctx) return
+    const t = this.ctx.currentTime
+    this.grindFilter.frequency.setTargetAtTime(2300 + Math.min(1, speed / 6) * 1800 + Math.random() * 500, t, 0.015)
+    this.grindGain.gain.setTargetAtTime(0.3 + Math.random() * 0.1, t, 0.015)
   }
 
   pop() {

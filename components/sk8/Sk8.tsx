@@ -48,11 +48,13 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
   const comboPts = useRef<HTMLDivElement>(null)
   const meterBox = useRef<HTMLDivElement>(null)
   const meterFill = useRef<HTMLDivElement>(null)
+  const grindEl = useRef<HTMLDivElement>(null)
+  const holdEl = useRef<HTMLDivElement>(null)
   const popEl = useRef<HTMLDivElement>(null)
   const bankEl = useRef<HTMLDivElement>(null)
   const bailEl = useRef<HTMLDivElement>(null)
   const mixerEl = useRef<HTMLDivElement>(null)
-  const shown = useRef({ score: -1, time: "", combo: "", pts: "", meter: -2 })
+  const shown = useRef({ score: -1, time: "", combo: "", pts: "", meter: -2, grind: "-", hold: true })
 
   const commit = useCallback((next: Save) => {
     saveRef.current = next
@@ -104,6 +106,17 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
           meterFill.current.style.transform = `scaleX(${Math.max(0, m) / 100})`
           meterFill.current.dataset.hot = m > 70 ? "1" : ""
         }
+      }
+      if (h.grind !== s.grind) {
+        s.grind = h.grind
+        if (grindEl.current) {
+          grindEl.current.textContent = h.grind
+          grindEl.current.dataset.on = h.grind ? "1" : ""
+        }
+      }
+      if (h.hold !== s.hold) {
+        s.hold = h.hold
+        if (holdEl.current) holdEl.current.dataset.on = h.hold ? "1" : ""
       }
     }
 
@@ -176,7 +189,7 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
     const g = game.current
     if (!g) return
     g.audio.unlock()
-    shown.current = { score: -1, time: "", combo: "", pts: "", meter: -2 }
+    shown.current = { score: -1, time: "", combo: "", pts: "", meter: -2, grind: "-", hold: true }
     if (comboBox.current) comboBox.current.style.opacity = "0"
     if (!saveRef.current.seenHelp) {
       commit({ ...saveRef.current, seenHelp: true })
@@ -346,6 +359,11 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
         <div ref={popEl} className="sk8-popup sk8-head sk8-ink" />
         <div ref={bankEl} className="sk8-banked sk8-head sk8-ink" />
         <div ref={bailEl} className="sk8-bail sk8-head" />
+        <div ref={grindEl} className="sk8-grind sk8-head sk8-ink" />
+        <div ref={holdEl} className="sk8-hold sk8-head">
+          HOLD!
+          <small className="sk8-mono">to grind</small>
+        </div>
         <div ref={meterBox} className="sk8-meter" style={{ opacity: 0 }}>
           <div ref={meterFill} className="sk8-meter-fill" />
           <span className="sk8-mono">BALANCE</span>
@@ -566,7 +584,7 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
               </div>
               <div>
                 <b className="sk8-head block text-[20px] text-sk-blood">Right thumb</b>
-                <b>Tap</b> to ollie. <b>Flick</b> for a flip trick. <b>Hold</b> to manual, or to grind when you come down on a rail or an edge.
+                <b>Tap</b> to ollie. <b>Flick</b> for a flip trick. <b>Hold</b> to manual. To grind, ollie at a rail or an edge and put your thumb back down in the air; let go to hop off.
               </div>
             </div>
             <div className="sk8-compass mt-3">

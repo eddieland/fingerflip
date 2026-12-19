@@ -1,0 +1,212 @@
+// Two thumbs. The left half of the screen is a steering stick that appears
+// wherever the thumb lands; the right half is the trick thumb: down is "hold",
+// a quick swipe is a flick in one of eight directions, up is a release.
+// A keyboard works too (WASD or arrows, space, and IJKL with UONM for flicks).
+
+import type { Input } from './sim'
+import type { Flick } from './tricks'
+
+export type ControlsUi = { stick: HTMLElement; knob: HTMLElement; thumb: HTMLElement; arrow: HTMLElement }
+
+const R = 54
+const SECTORS: Flick[] = ['r', 'dr', 'd', 'dl', 'l', 'ul', 'u', 'ur']
+const KEY_FLICKS: Record<string, Flick> = { j: 'l', l: 'r', i: 'u', k: 'd', u: 'ul', o: 'ur', n: 'dl', m: 'dl', ',': 'dr', '.': 'dr' }
+
+export class Controls {
+  enabled = false
+  private sx = 0
+  private sz = 0
+  private hold = false
+  private flick: Flick | null = null
+  private release = false
+  // Which pointer holds each thumb, or null. Not -1: iOS hands out pointer ids
+  // anywhere in the 32-bit range, negative ones included.
+  private stickId: number | null = null
+  private ox = 0
+  private oy = 0
+  private trickId: number | null = null
+  private armed = true
+  private fired = false
+  private trail: { t: number; x: number; y: number }[] = []
+  private pressed = { t: 0, x: 0, y: 0 }
+  private keys = new Set<string>()
+  private off: (() => void)[] = []
+
+  constructor(
+    private el: HTMLElement,
+    private ui: ControlsUi,
+  ) {
+    const on = <K extends keyof HTMLElementEventMap>(target: HTMLElement | Window, type: K | 'keydown' | 'keyup' | 'blur', fn: (e: never) => void, opts?: AddEventListenerOptions) => {
+      target.addEventListener(type, fn as EventListener, opts)
+      this.off.push(() => target.removeEventListener(type, fn as EventListener, opts))
+    }
+    on(el, 'pointerdown', (e: PointerEvent) => this.down(e))
+    on(el, 'pointermove', (e: PointerEvent) => this.move(e))
+    on(el, 'pointerup', (e: PointerEvent) => this.up(e, true))
+    on(el, 'pointercancel', (e: PointerEvent) => this.up(e, false))
+    on(el, 'contextmenu', (e: Event) => e.preventDefault())
+    on(window, 'keydown', (e: KeyboardEvent) => this.key(e, true))
+    on(window, 'keyup', (e: KeyboardEvent) => this.key(e, false))
+    on(window, 'blur', () => this.clear())
+  }
+
+  dispose() {
+    for (const f of this.off) f()
+  }
+
+  clear() {
+    this.sx = this.sz = 0
+    this.hold = false
+    this.flick = null
+    this.release = false
+    this.stickId = this.trickId = null
+    this.keys.clear()
+    this.ui.stick.style.opacity = '0'
+    this.ui.thumb.style.opacity = '0'
+  }
+
+  /** This frame's input; the one-shots are cleared as they are read. */
+  read(): Input {
+    let { sx, sz } = this
+    if (this.stickId === null) {
+      const k = this.keys
+      sx = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0)
+      sz = (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0)
+      const l = Math.hypot(sx, sz)
+      if (l > 1) {
+        sx /= l
+        sz /= l
+      }
+    }
+    const out = { sx, sz, hold: this.hold, flick: this.flick, release: this.release }
+    this.flick = null
+    this.release = false
+    return out
+  }
+
+  private local(e: PointerEvent) {
+    const b = this.el.getBoundingClientRect()
+    return { x: e.clientX - b.left, y: e.clientY - b.top, w: b.width }
+  }
+
+  private down(e: PointerEvent) {
+    if (!this.enabled) return
+    e.preventDefault()
+    const p = this.local(e)
+    try {
+      this.el.setPointerCapture(e.pointerId)
+    } catch {
+      // A pointer that is already gone.
+    }
+    if (p.x < p.w * 0.5 && this.stickId === null) {
+      this.stickId = e.pointerId
+      this.ox = p.x
+      this.oy = p.y
+      this.sx = this.sz = 0
+      this.drawStick(p.x, p.y)
+      this.ui.stick.style.opacity = '1'
+    } else if (this.trickId === null) {
+      this.trickId = e.pointerId
+      this.hold = true
+      this.armed = true
+      this.trail = [{ t: e.timeStamp, x: p.x, y: p.y }]
+      this.pressed = this.trail[0]
+      this.fired = false
+      this.ui.thumb.style.transform = `translate(${p.x}px, ${p.y}px)`
+      this.ui.thumb.style.opacity = '1'
+    }
+  }
+
+  private move(e: PointerEvent) {
+    if (!this.enabled) return
+    const p = this.local(e)
+    if (e.pointerId === this.stickId) {
+      let dx = p.x - this.ox
+      let dy = p.y - this.oy
+      const l = Math.hypot(dx, dy)
+      if (l > R) {
+        // The stick's base follows a thumb that has wandered.
+        this.ox += (dx / l) * (l - R)
+        this.oy += (dy / l) * (l - R)
+        dx = (dx / l) * R
+        dy = (dy / l) * R
+      }
+      this.sx = dx / R
+      this.sz = dy / R
+      this.drawStick(p.x, p.y)
+    } else if (e.pointerId === this.trickId) {
+      const now = e.timeStamp
+      this.trail.push({ t: now, x: p.x, y: p.y })
+      while (this.trail.length > 2 && now - this.trail[1].t > 130) this.trail.shift()
+      const from = this.trail[0]
+      const dx = p.x - from.x
+      const dy = p.y - from.y
+      const dist = Math.hypot(dx, dy)
+      if (this.armed && dist > 30) {
+        this.fire(SECTORS[Math.round(Math.atan2(dy, dx) / (Math.PI / 4) + 8) % 8], Math.atan2(dy, dx))
+        this.armed = false
+      } else if (!this.armed && dist < 7 && now - from.t > 70) {
+        // The thumb has come to rest: the next swipe is a new flick.
+        this.armed = true
+        this.trail = [{ t: now, x: p.x, y: p.y }]
+      }
+      this.ui.thumb.style.transform = `translate(${p.x}px, ${p.y}px)`
+    }
+  }
+
+  private up(e: PointerEvent, clean: boolean) {
+    if (e.pointerId === this.stickId) {
+      this.stickId = null
+      this.sx = this.sz = 0
+      this.ui.stick.style.opacity = '0'
+    } else if (e.pointerId === this.trickId) {
+      this.trickId = null
+      this.hold = false
+      // A quick swipe that ended before it was seen as a flick (a slow frame) still is one.
+      const p = this.local(e)
+      const dx = p.x - this.pressed.x
+      const dy = p.y - this.pressed.y
+      if (clean && this.enabled && !this.fired && Math.hypot(dx, dy) > 30 && e.timeStamp - this.pressed.t < 320) this.fire(SECTORS[Math.round(Math.atan2(dy, dx) / (Math.PI / 4) + 8) % 8], Math.atan2(dy, dx))
+      else if (clean && this.enabled) this.release = true
+      this.ui.thumb.style.opacity = '0'
+    }
+  }
+
+  private fire(f: Flick, angle: number) {
+    this.flick = f
+    this.fired = true
+    const a = this.ui.arrow
+    a.style.transition = 'none'
+    a.style.opacity = '1'
+    a.style.transform = `rotate(${angle}rad) translateX(18px)`
+    void a.offsetWidth
+    a.style.transition = 'opacity 0.35s, transform 0.35s'
+    a.style.opacity = '0'
+    a.style.transform = `rotate(${angle}rad) translateX(64px)`
+  }
+
+  private drawStick(px: number, py: number) {
+    this.ui.stick.style.transform = `translate(${this.ox}px, ${this.oy}px)`
+    this.ui.knob.style.transform = `translate(${px - this.ox}px, ${py - this.oy}px)`
+  }
+
+  private key(e: KeyboardEvent, down: boolean) {
+    if (!this.enabled || e.metaKey || e.ctrlKey || e.altKey) return
+    const k = e.key.toLowerCase()
+    if (k === ' ') {
+      e.preventDefault()
+      if (down && !e.repeat) this.hold = true
+      if (!down) {
+        this.hold = false
+        this.release = true
+      }
+      return
+    }
+    if (down && !e.repeat && KEY_FLICKS[k]) this.flick = KEY_FLICKS[k]
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+      e.preventDefault()
+      if (down) this.keys.add(k)
+      else this.keys.delete(k)
+    }
+  }
+}

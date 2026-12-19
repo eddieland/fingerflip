@@ -1,0 +1,600 @@
+"use client"
+
+// Fingerflip's shell: the screens around the canvas (title, HUD, pause,
+// results, shop, how to play). The game in lib/sk8/game.ts draws and plays;
+// this shows what it reports. Numbers that change every frame are written
+// straight to the DOM through refs, so React only renders when a screen changes.
+
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
+import type { Game, Hud, SessionResult } from "@/lib/sk8/game"
+import { bucksFor, freshSave, loadSave, parts, slots, statBars, storeSave, type Part, type Save, type Slot } from "@/lib/sk8/progress"
+import type { Fonts } from "@/lib/sk8/textures"
+import { flickTricks, rankFor } from "@/lib/sk8/tricks"
+
+type Screen = "loading" | "error" | "title" | "play" | "paused" | "results" | "shop" | "help"
+
+const fmt = (n: number) => Math.round(n).toLocaleString("en-US")
+const clock = (s: number) => `${Math.floor(Math.ceil(s) / 60)}:${String(Math.ceil(s) % 60).padStart(2, "0")}`
+
+function replay(el: HTMLElement | null, cls: string) {
+  if (!el) return
+  el.classList.remove(cls)
+  void el.offsetWidth
+  el.classList.add(cls)
+}
+
+export function Sk8({ fonts }: { fonts: Fonts }) {
+  const [screen, setScreen] = useState<Screen>("loading")
+  const [save, setSave] = useState<Save>(freshSave)
+  const [result, setResult] = useState<(SessionResult & { bucks: number; best: boolean }) | null>(null)
+  const [slot, setSlot] = useState<Slot>("deck")
+  const [back, setBack] = useState<Screen>("title")
+  const [hint, setHint] = useState(false)
+  // The title screen keeps the volume sliders behind a speaker button, folded away until it is tapped.
+  const [mixer, setMixer] = useState(false)
+
+  const game = useRef<Game | null>(null)
+  const saveRef = useRef(save)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const touch = useRef<HTMLDivElement>(null)
+  const stick = useRef<HTMLDivElement>(null)
+  const knob = useRef<HTMLDivElement>(null)
+  const thumb = useRef<HTMLDivElement>(null)
+  const arrow = useRef<HTMLDivElement>(null)
+  const scoreEl = useRef<HTMLDivElement>(null)
+  const timeEl = useRef<HTMLSpanElement>(null)
+  const comboBox = useRef<HTMLDivElement>(null)
+  const comboEl = useRef<HTMLDivElement>(null)
+  const comboPts = useRef<HTMLDivElement>(null)
+  const meterBox = useRef<HTMLDivElement>(null)
+  const meterFill = useRef<HTMLDivElement>(null)
+  const popEl = useRef<HTMLDivElement>(null)
+  const bankEl = useRef<HTMLDivElement>(null)
+  const bailEl = useRef<HTMLDivElement>(null)
+  const mixerEl = useRef<HTMLDivElement>(null)
+  const shown = useRef({ score: -1, time: "", combo: "", pts: "", meter: -2 })
+
+  const commit = useCallback((next: Save) => {
+    saveRef.current = next
+    setSave(next)
+    storeSave(next)
+  }, [])
+
+  // Build the game once the fonts its textures are drawn with have arrived.
+  useEffect(() => {
+    let dead = false
+    let made: Game | null = null
+    const loaded = loadSave()
+    saveRef.current = loaded
+    setSave(loaded)
+    const html = document.documentElement
+    const prev = html.style.overscrollBehavior
+    html.style.overscrollBehavior = "none"
+
+    const hud = (h: Hud) => {
+      const s = shown.current
+      if (h.score !== s.score) {
+        s.score = h.score
+        if (scoreEl.current) scoreEl.current.textContent = fmt(h.score)
+      }
+      const t = h.overtime ? "LAST TRICK!" : clock(h.time)
+      if (t !== s.time) {
+        s.time = t
+        if (timeEl.current) {
+          timeEl.current.textContent = t
+          timeEl.current.dataset.low = h.overtime || h.time < 10 ? "1" : ""
+        }
+      }
+      if (h.combo !== s.combo) {
+        s.combo = h.combo
+        const list = h.combo.split(" + ")
+        if (comboEl.current) comboEl.current.textContent = list.length > 5 ? `… + ${list.slice(-5).join(" + ")}` : h.combo
+        if (comboBox.current) comboBox.current.style.opacity = h.mult ? "1" : "0"
+      }
+      const p = h.mult ? `${fmt(h.comboPts)} × ${h.mult}` : ""
+      if (p !== s.pts) {
+        s.pts = p
+        if (comboPts.current) comboPts.current.textContent = p
+      }
+      const m = h.meter < 0 ? -1 : Math.round(h.meter * 100)
+      if (m !== s.meter) {
+        s.meter = m
+        if (meterBox.current) meterBox.current.style.opacity = m < 0 ? "0" : "1"
+        if (meterFill.current) {
+          meterFill.current.style.transform = `scaleX(${Math.max(0, m) / 100})`
+          meterFill.current.dataset.hot = m > 70 ? "1" : ""
+        }
+      }
+    }
+
+    ;(async () => {
+      try {
+        const [{ Game }] = await Promise.all([
+          import("@/lib/sk8/game"),
+          // A font that fails to arrive only costs the textures their lettering style.
+          ...[fonts.head, fonts.marker, fonts.mono].map((f) => document.fonts.load(`32px ${f}`, "SK8 03").catch(() => null)),
+        ])
+        if (dead || !canvas.current || !touch.current || !stick.current || !knob.current || !thumb.current || !arrow.current) return
+        // Let the loading card paint before the long task of drawing every texture.
+        await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)))
+        if (dead) return
+        made = new Game(canvas.current, touch.current, { stick: stick.current, knob: knob.current, thumb: thumb.current, arrow: arrow.current }, fonts, loaded.equipped, {
+          hud,
+          trick(name, pts) {
+            if (popEl.current) {
+              popEl.current.textContent = `${name} +${fmt(pts)}`
+              replay(popEl.current, "sk8-pop")
+            }
+          },
+          bank(pts, mult) {
+            if (bankEl.current) {
+              bankEl.current.textContent = `+${fmt(pts)}`
+              bankEl.current.dataset.big = mult >= 4 ? "1" : ""
+              replay(bankEl.current, "sk8-bank")
+            }
+          },
+          bail(lost) {
+            if (bailEl.current) {
+              bailEl.current.textContent = lost > 0 ? `BAIL! −${fmt(lost)}` : "BAIL!"
+              replay(bailEl.current, "sk8-stamp")
+            }
+          },
+          sessionEnd(r) {
+            const old = saveRef.current
+            const bucks = bucksFor(r.score)
+            const best = r.score > old.best
+            const next = { ...old, bucks: old.bucks + bucks, best: Math.max(old.best, r.score), bestCombo: Math.max(old.bestCombo, r.bestCombo), sessions: old.sessions + 1 }
+            saveRef.current = next
+            setSave(next)
+            storeSave(next)
+            setResult({ ...r, bucks, best })
+            setScreen("results")
+          },
+        })
+        made.audio.set(loaded.sound, loaded.music)
+        made.pauseRequested = () => {
+          made?.setMode("paused")
+          setScreen("paused")
+        }
+        game.current = made
+        setScreen("title")
+      } catch (err) {
+        console.error(err)
+        if (!dead) setScreen("error")
+      }
+    })()
+
+    return () => {
+      dead = true
+      html.style.overscrollBehavior = prev
+      made?.dispose()
+      game.current = null
+    }
+  }, [fonts])
+
+  const play = () => {
+    const g = game.current
+    if (!g) return
+    g.audio.unlock()
+    shown.current = { score: -1, time: "", combo: "", pts: "", meter: -2 }
+    if (comboBox.current) comboBox.current.style.opacity = "0"
+    if (!saveRef.current.seenHelp) {
+      commit({ ...saveRef.current, seenHelp: true })
+      setBack("play")
+      setScreen("help")
+      return
+    }
+    g.startSession()
+    setHint(saveRef.current.sessions < 2)
+    setScreen("play")
+  }
+
+  const go = (to: Screen) => {
+    const g = game.current
+    if (!g) return
+    g.audio.unlock()
+    if (to === "title") {
+      g.leaveSession()
+      g.setMode("menu")
+    } else if (to === "shop") {
+      g.leaveSession()
+      g.setMode("shop", slot)
+    } else if (to === "paused") g.setMode("paused")
+    else if (to === "play") g.setMode("play")
+    setScreen(to)
+  }
+
+  const closeHelp = () => {
+    if (back === "play") play()
+    else go(back)
+  }
+
+  // A slider moves the volume as it is dragged; the effects one also plays a
+  // blip now and then, so there is something to judge the level by.
+  const lastBlip = useRef(0)
+  const setVolume = (key: "sound" | "music", v: number) => {
+    const next = { ...saveRef.current, [key]: v }
+    commit(next)
+    const audio = game.current?.audio
+    if (!audio) return
+    audio.unlock()
+    audio.set(next.sound, next.music)
+    const now = performance.now()
+    if (key === "sound" && now - lastBlip.current > 140) {
+      lastBlip.current = now
+      audio.tick(Math.round(v * 8))
+    }
+  }
+
+  const pick = (p: Part) => {
+    const g = game.current
+    const s = saveRef.current
+    if (!g) return
+    if (s.owned.includes(p.id)) {
+      const next = { ...s, equipped: { ...s.equipped, [p.slot]: p.id } }
+      commit(next)
+      g.equip(next.equipped)
+      return
+    }
+    if (s.bucks < p.price) {
+      g.audio.nope()
+      return
+    }
+    const next = { ...s, bucks: s.bucks - p.price, owned: [...s.owned, p.id], equipped: { ...s.equipped, [p.slot]: p.id } }
+    commit(next)
+    g.equip(next.equipped)
+    g.audio.buy()
+  }
+
+  const showSlot = (id: Slot) => {
+    setSlot(id)
+    game.current?.setMode("shop", id)
+  }
+
+  // Escape or P pauses; the first touch of a session hides the thumb hints.
+  useEffect(() => {
+    if (screen !== "play") return
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key.toLowerCase() === "p") go("paused")
+    }
+    window.addEventListener("keydown", key)
+    const t = setTimeout(() => setHint(false), 7000)
+    return () => {
+      window.removeEventListener("keydown", key)
+      clearTimeout(t)
+    }
+  }, [screen])
+
+  // The folded-out sliders close on a tap anywhere else, on Escape, and whenever the screen changes.
+  useEffect(() => {
+    if (!mixer) return
+    const away = (e: PointerEvent) => {
+      if (!mixerEl.current?.contains(e.target as Node)) setMixer(false)
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMixer(false)
+    }
+    window.addEventListener("pointerdown", away)
+    window.addEventListener("keydown", key)
+    return () => {
+      window.removeEventListener("pointerdown", away)
+      window.removeEventListener("keydown", key)
+    }
+  }, [mixer])
+  useEffect(() => setMixer(false), [screen])
+
+  const playing = screen === "play"
+  const silent = save.sound === 0 && save.music === 0
+  const volumes = (
+    <div className="sk8-volume">
+      {(
+        [
+          ["sound", "SFX"],
+          ["music", "BAND"],
+        ] as const
+      ).map(([key, label]) => (
+        <label key={key}>
+          <span>{label}</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={Math.round(save[key] * 100)}
+            style={{ "--v": `${save[key] * 100}%` } as CSSProperties}
+            aria-valuetext={save[key] > 0 ? `${Math.round(save[key] * 100)}%` : "off"}
+            onChange={(e) => setVolume(key, Number(e.currentTarget.value) / 100)}
+          />
+          <output className="sk8-mono">{save[key] > 0 ? Math.round(save[key] * 100) : "OFF"}</output>
+        </label>
+      ))}
+    </div>
+  )
+
+  return (
+    <main className="sk8">
+      <canvas ref={canvas} className="absolute inset-0 h-full w-full" aria-label="A fingerboard on a bedroom floor" />
+      <div ref={touch} className="absolute inset-0" style={{ touchAction: "none" }}>
+        <div ref={stick} className="sk8-stick">
+          <div ref={knob} className="sk8-knob" />
+        </div>
+        <div ref={thumb} className="sk8-thumb">
+          <div ref={arrow} className="sk8-arrow" />
+        </div>
+      </div>
+
+      {/* The HUD: always mounted so the game can write to it, shown only in play. */}
+      <div className="sk8-hud" style={{ opacity: playing || screen === "paused" ? 1 : 0 }} aria-hidden={!playing}>
+        <div className="absolute left-3 top-2">
+          <div className="sk8-mono text-[15px] leading-none text-sk-tape">SCORE</div>
+          <div ref={scoreEl} className="sk8-head sk8-ink text-[40px] leading-none">
+            0
+          </div>
+        </div>
+        <div className="absolute right-3 top-2 flex items-start gap-3">
+          <div className="sk8-mono text-right text-[26px] leading-none">
+            <span className="sk8-rec" /> REC
+            <br />
+            <span ref={timeEl} className="sk8-time">
+              2:00
+            </span>
+          </div>
+          <button type="button" className="sk8-chip pointer-events-auto !px-3 !text-[20px]" aria-label="Pause" onClick={() => go("paused")}>
+            II
+          </button>
+        </div>
+        <div ref={popEl} className="sk8-popup sk8-head sk8-ink" />
+        <div ref={bankEl} className="sk8-banked sk8-head sk8-ink" />
+        <div ref={bailEl} className="sk8-bail sk8-head" />
+        <div ref={meterBox} className="sk8-meter" style={{ opacity: 0 }}>
+          <div ref={meterFill} className="sk8-meter-fill" />
+          <span className="sk8-mono">BALANCE</span>
+        </div>
+        <div ref={comboBox} className="sk8-combo" style={{ opacity: 0 }}>
+          <div ref={comboPts} className="sk8-head sk8-ink text-[30px] leading-none text-sk-tape" />
+          <div ref={comboEl} className="mt-1 text-[15px] leading-tight" />
+        </div>
+        {hint && playing && (
+          <>
+            <div className="sk8-hint left-[8%]">
+              STEER
+              <small>drag</small>
+            </div>
+            <div className="sk8-hint right-[8%]">
+              TRICKS
+              <small>tap · flick · hold</small>
+            </div>
+          </>
+        )}
+      </div>
+
+      {screen === "loading" && (
+        <div className="sk8-screen items-center justify-center bg-sk-ink">
+          <div className="sk8-head sk8-title text-[64px]">LOADING</div>
+          <p className="mt-3 text-[18px] text-sk-paper/80">blowing on the cartridge…</p>
+        </div>
+      )}
+
+      {screen === "error" && (
+        <div className="sk8-screen items-center justify-center bg-sk-ink px-8 text-center">
+          <div className="sk8-head sk8-title text-[56px]">BUMMER</div>
+          <p className="mt-4 max-w-sm text-[18px]">This browser couldn&apos;t start WebGL 2, so the board stays in the backpack. Try a newer phone or browser.</p>
+        </div>
+      )}
+
+      {screen === "title" && (
+        <div className="sk8-screen justify-between">
+          <header className="px-5 pt-6 text-center">
+            <div ref={mixerEl} className="relative flex justify-end">
+              <button
+                type="button"
+                className="sk8-chip flex items-center gap-1.5 !px-2.5"
+                aria-expanded={mixer}
+                aria-controls="sk8-mixer"
+                aria-label="Volume"
+                onClick={() => setMixer((m) => !m)}
+              >
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="square">
+                  <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" strokeLinejoin="round" />
+                  {silent ? <path d="M16 9l5 6m0-6l-5 6" /> : <path d="M16 8.5a5 5 0 0 1 0 7M19 5.5a9 9 0 0 1 0 13" />}
+                </svg>
+                {silent ? "OFF" : "VOL"}
+              </button>
+              {mixer && (
+                <div id="sk8-mixer" className="sk8-mixer absolute right-0 top-full z-10 mt-2">
+                  {volumes}
+                </div>
+              )}
+            </div>
+            <h1 className="sk8-head sk8-title mt-3 text-[clamp(64px,23vw,128px)] leading-[0.82]">
+              Finger
+              <br />
+              <span>flip</span>
+            </h1>
+            <p className="sk8-tag mt-4 inline-block text-[17px]">bedroom floor sessions · est. 2003</p>
+          </header>
+          <footer className="sk8-panel">
+            <div className="flex items-end justify-between gap-3 sk8-mono text-[20px] leading-none">
+              <span>
+                HI-SCORE <b className="text-sk-tape">{fmt(save.best)}</b>
+              </span>
+              <span>
+                ALLOWANCE <b className="text-sk-slime">${fmt(save.bucks)}</b>
+              </span>
+            </div>
+            <button type="button" className="sk8-btn sk8-btn-hot mt-4 w-full text-[40px]" onClick={play}>
+              Drop in
+            </button>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <button type="button" className="sk8-btn text-[24px]" onClick={() => go("shop")}>
+                Sk8 shop
+              </button>
+              <button
+                type="button"
+                className="sk8-btn sk8-btn-paper text-[24px]"
+                onClick={() => {
+                  setBack("title")
+                  setScreen("help")
+                }}
+              >
+                How 2 play
+              </button>
+            </div>
+          </footer>
+        </div>
+      )}
+
+      {screen === "paused" && (
+        <div className="sk8-screen items-center justify-center bg-black/70 px-6">
+          <div className="sk8-head sk8-title text-[72px]">Paused</div>
+          <p className="mb-6 mt-1 text-[17px]">mom is calling. hold on.</p>
+          <div className="flex w-full max-w-xs flex-col gap-3">
+            <button type="button" className="sk8-btn sk8-btn-hot text-[30px]" onClick={() => go("play")}>
+              Keep skating
+            </button>
+            <button type="button" className="sk8-btn text-[22px]" onClick={play}>
+              Start over
+            </button>
+            <button type="button" className="sk8-btn sk8-btn-paper text-[22px]" onClick={() => go("title")}>
+              Quit
+            </button>
+            <div className="mt-2 flex justify-center">{volumes}</div>
+          </div>
+        </div>
+      )}
+
+      {screen === "results" && result && (
+        <div className="sk8-screen justify-end">
+          <div className="sk8-panel sk8-in">
+            <div className="sk8-hazard" />
+            <h2 className="sk8-head sk8-title mt-3 text-[54px] leading-none">Bell rang!</h2>
+            {result.best && result.score > 0 && <div className="sk8-stamp-still sk8-head">NEW HI-SCORE</div>}
+            <dl className="sk8-mono mt-3 grid grid-cols-[1fr_auto] gap-x-4 text-[24px] leading-tight">
+              <dt>SESSION</dt>
+              <dd className="text-right text-sk-tape">{fmt(result.score)}</dd>
+              <dt>BEST COMBO</dt>
+              <dd className="text-right">{fmt(result.bestCombo)}</dd>
+              <dt>TRICKS LANDED</dt>
+              <dd className="text-right">{result.tricks}</dd>
+              <dt>ALLOWANCE</dt>
+              <dd className="text-right text-sk-slime">+${fmt(result.bucks)}</dd>
+            </dl>
+            <p className="mt-3 text-[19px]">
+              You skate like a <span className="sk8-tag">{rankFor(result.score)}</span>
+            </p>
+            <button type="button" className="sk8-btn sk8-btn-hot mt-4 w-full text-[34px]" onClick={play}>
+              One more run
+            </button>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <button type="button" className="sk8-btn text-[22px]" onClick={() => go("shop")}>
+                Sk8 shop
+              </button>
+              <button type="button" className="sk8-btn sk8-btn-paper text-[22px]" onClick={() => go("title")}>
+                Title
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {screen === "shop" && (
+        <div className="sk8-screen justify-between">
+          <header className="flex items-start justify-between px-4 pt-4">
+            <button type="button" className="sk8-chip" onClick={() => go("title")}>
+              ← BACK
+            </button>
+            <div className="sk8-mono text-right text-[24px] leading-none">
+              ALLOWANCE
+              <br />
+              <b className="text-[34px] text-sk-slime">${fmt(save.bucks)}</b>
+            </div>
+          </header>
+          <div className="sk8-panel !pb-3">
+            <div className="grid grid-cols-4 gap-x-3 gap-y-1">
+              {statBars(save.equipped).map((b) => (
+                <div key={b.name}>
+                  <div className="sk8-mono text-[15px] leading-none">{b.name.toUpperCase()}</div>
+                  <div className="sk8-bar">
+                    <i style={{ width: `${12 + b.v * 88}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 grid grid-cols-4 gap-2" role="tablist">
+              {slots.map((s) => (
+                <button key={s.id} type="button" role="tab" aria-selected={slot === s.id} className="sk8-tab sk8-head" onClick={() => showSlot(s.id)}>
+                  {s.name}
+                </button>
+              ))}
+            </div>
+            <ul className="sk8-list mt-2">
+              {parts
+                .filter((p) => p.slot === slot)
+                .map((p) => {
+                  const owned = save.owned.includes(p.id)
+                  const on = save.equipped[p.slot] === p.id
+                  const poor = !owned && save.bucks < p.price
+                  return (
+                    <li key={p.id}>
+                      <button type="button" className="sk8-part" data-on={on || undefined} data-poor={poor || undefined} onClick={() => pick(p)}>
+                        <i className="sk8-swatch" style={{ background: p.color }} />
+                        <span className="min-w-0 flex-1 text-left">
+                          <b className="sk8-head block text-[21px] leading-none">{p.name}</b>
+                          <span className="block text-[13px] leading-tight opacity-80">{p.blurb}</span>
+                        </span>
+                        <span className="sk8-mono shrink-0 text-right text-[22px] leading-none">{on ? "RIDING" : owned ? "OWNED" : `$${fmt(p.price)}`}</span>
+                      </button>
+                    </li>
+                  )
+                })}
+            </ul>
+            <p className="sk8-mono mt-2 text-center text-[16px] leading-none opacity-70">
+              {slots.find((s) => s.id === slot)?.stat.toUpperCase()} · EVERY 100 POINTS IS $1
+            </p>
+          </div>
+        </div>
+      )}
+
+      {screen === "help" && (
+        <div className="sk8-screen items-center justify-center bg-black/75 px-4">
+          <div className="sk8-card sk8-in">
+            <h2 className="sk8-head text-[38px] leading-none">How 2 play</h2>
+            <div className="mt-3 grid grid-cols-2 gap-3 text-[15px] leading-tight">
+              <div>
+                <b className="sk8-head block text-[20px] text-sk-blood">Left thumb</b>
+                Drag to steer and push. Pull back to brake. In the air, lean sideways to spin.
+              </div>
+              <div>
+                <b className="sk8-head block text-[20px] text-sk-blood">Right thumb</b>
+                <b>Tap</b> to ollie. <b>Flick</b> for a flip trick. <b>Hold</b> to manual, or to grind when you come down on a rail or an edge.
+              </div>
+            </div>
+            <div className="sk8-compass mt-3">
+              {(["ul", "u", "ur", "l", null, "r", "dl", "d", "dr"] as const).map((f, i) =>
+                f ? (
+                  <span key={f}>
+                    <i>{"↖↑↗←·→↙↓↘"[i]}</i>
+                    {flickTricks[f].name}
+                  </span>
+                ) : (
+                  <span key="tap" className="!bg-sk-ink !text-sk-tape">
+                    <i>tap</i>Ollie
+                  </span>
+                ),
+              )}
+            </div>
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-[15px] leading-tight">
+              <li>Every trick before you roll away adds to the multiplier. Manuals link tricks together.</li>
+              <li>Land with your thumb <b>up</b> to bank the combo. Land mid-flip and you lose it.</li>
+              <li>You have two minutes until the bell. Points become allowance for the shop.</li>
+              <li className="max-sm:hidden">Keyboard: WASD or arrows, space, and I J K L (U O N M for the diagonals).</li>
+            </ul>
+            <button type="button" className="sk8-btn sk8-btn-hot mt-4 w-full text-[28px]" onClick={closeHelp}>
+              {back === "play" ? "Let's go" : "Got it"}
+            </button>
+          </div>
+        </div>
+      )}
+    </main>
+  )
+}

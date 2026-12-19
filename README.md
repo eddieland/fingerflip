@@ -1,3 +1,41 @@
-# fingerflip
+# Fingerflip
 
-A 3D fingerboarding game for phones: a bedroom floor in 2003, seen from above, two minutes a session.
+A 3D fingerboarding game for phones, live at <https://fingerflip.eddie.land>. You ride a fingerboard round a bedroom
+floor in 2003, seen from almost straight above. Tricks build a combo, a session is two minutes, and every 100 points is
+$1 of allowance for the shop's decks, wheels, trucks and grip. The left half of the screen steers; the right thumb taps
+to ollie, flicks for a flip trick, and holds to manual or grind. On a keyboard: WASD or the arrows to steer, space to
+hold, and IJKL with UONM to flick.
+
+Built with Next.js 16, React 19, TypeScript 7, Tailwind CSS 4 and three.js. Nothing is loaded: every texture is drawn
+on a canvas and every sound is synthesised. Deployed on Vercel, which builds a preview for every pull request.
+
+It used to be `/sk8` on eddie.land; it moved here so its CI runs in the open.
+
+## Running it
+
+Needs Node 26 (see `.nvmrc`) and pnpm. pnpm 10 or later switches itself to the version `package.json` names in
+`packageManager`.
+
+```sh
+pnpm install
+pnpm dev          # dev server on http://localhost:3000 (add ?hq for full quality and window.sk8)
+pnpm typecheck    # type-check without building
+pnpm test         # the physics and the room's unit tests
+pnpm sk8 check    # a seeded bot skates the room and fails if the board ends up inside anything
+pnpm build        # production build; TypeScript errors fail it
+pnpm capture      # after a build: screenshot the game in headless Chromium and check it
+```
+
+Keep `pnpm-lock.yaml` in step with `package.json`: CI and Vercel install from the lockfile.
+
+## Layout
+
+| Path | What it holds |
+| :--- | :--- |
+| `app/page.tsx` | The page: fonts, metadata, and the game |
+| `components/sk8/Sk8.tsx` | The screens round the canvas: title, HUD, pause, results, shop, how to play |
+| `lib/sk8/` | The game: the room, the physics, the tricks, the renderer, the art and the sound |
+| `scripts/sk8.ts` | `pnpm sk8 check` |
+| `scripts/capture.ts` | `pnpm capture` |
+
+Everything in the room is made up: no real brand, band, magazine or game appears in it.

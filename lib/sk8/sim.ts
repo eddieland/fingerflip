@@ -1,0 +1,852 @@
+// The board's physics and the combo it is building. Pure: no three.js, no DOM,
+// no clock and no Math.random, so it can be stepped from a script and the same
+// inputs give the same run (sim.test.ts relies on both). The game feeds it the two thumbs
+// (`Input`) and reads back where the board is, how it is turned, and `events`
+// for the sounds, particles and HUD.
+//
+// Ground is the park's height field. The board rolls along its heading (either
+// end first, like a fingerboard), leaves the ground when its upward speed
+// would carry it clear of what comes next (a lip, a drop, an ollie), and comes
+// back down on whatever is under it. From the air, with the trick thumb held,
+// it locks on to a rail or ledge edge; held at a landing, it manuals instead.
+//
+// Its height comes from the one point under its middle, but what it runs into
+// comes from its whole outline: a row of discs (`DISCS`) that the walls push
+// back on. The board is moved and turned as the rigid thing it is, so a nose
+// that catches a box swings the board along it and a square hit stops it
+// dead, on the ground and in the air alike. Coming down across a rail or the
+// edge of a ledge, the underside clips it and hops (`clip`) rather than
+// passing through.
+
+import { clears, gradeAt, heightAt, perch, rails, solids, START, wall, type Contact, type Rail } from './park'
+import type { Stats } from './progress'
+import { flickTricks, grinds, type Flick, type GrindKind, type Trick } from './tricks'
+
+export type Input = {
+  /** Steering stick, in world x and z (z is down the screen), length 0 to 1. */
+  sx: number
+  sz: number
+  /** Trick thumb is down. */
+  hold: boolean
+  /** One-shot: the trick thumb flicked this frame. */
+  flick: Flick | null
+  /** One-shot: the trick thumb lifted this frame. */
+  release: boolean
+}
+
+export type SimEvent =
+  | { t: 'pop' }
+  | { t: 'land'; hard: number; sketchy: boolean }
+  | { t: 'bail'; lost: number }
+  | { t: 'trick'; name: string; pts: number }
+  | { t: 'bank'; pts: number; mult: number }
+  | { t: 'grind'; on: boolean }
+  | { t: 'manual' }
+  | { t: 'bonk'; speed: number }
+
+export type ComboEntry = { name: string; pts: number }
+
+export const G = 16
+const TAU = Math.PI * 2
+/** The tallest edge the wheels roll up, and the tallest the board is lifted on to when it lands a little short. */
+const STEP_UP = 0.13
+const STEP_AIR = 0.22
+/** The board's outline: discs of radius `DISC` at these places along it, measured from the middle toward the nose. */
+export const DISCS = [-0.36, -0.18, 0, 0.18, 0.36]
+export const DISC = 0.145
+/** The square of the board's radius of gyration: how readily a push at one end turns it and not just moves it. */
+const GYRATION = 0.1
+/** Slower than this, down on to an edge, and the board is only rolling off it. */
+const CLIP_SPEED = 1.2
+/** Closer to a wall than this counts as touching it, so a board sliding along one stays in touch. */
+const SKIN = 0.02
+
+const hit: Contact = { nx: 0, nz: 0, depth: 0, top: 0, solid: null }
+
+export const wrap = (a: number) => {
+  a = (a + Math.PI) % TAU
+  if (a < 0) a += TAU
+  return a - Math.PI
+}
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v)
+
+export class Sim {
+  x = START.x
+  z = START.z
+  y = 0
+  heading = START.heading
+  /** Speed along the heading while rolling; negative is tail first. */
+  s = 0
+  vx = 0
+  vz = 0
+  vy = 0
+  mode: 'ride' | 'air' | 'grind' | 'bail' = 'ride'
+  private vyG = 0
+
+  trick: Trick | null = null
+  private trickT = 0
+  private trickDur = 1
+  private queued: Flick | null = null
+  flipA = 0
+  shuvA = 0
+  wrapA = 0
+
+  airT = 0
+  private airSpin = 0
+  private popped = false
+  private tx = 0
+  private tz = 0
+  private assist = false
+
+  private holdT = 0
+  /** 0 none, 1 manual, 2 nose manual. */
+  manual = 0
+  manualT = 0
+  manualLimit = 1
+  private manualN = 0
+  private manualEntry: ComboEntry | null = null
+
+  rail: Rail | null = null
+  private railT = 0
+  private railDir = 1
+  private railSpeed = 0
+  grind: GrindKind | null = null
+  private grindYaw = 0
+  grindTilt = 0
+  private grindEntry: ComboEntry | null = null
+  private lastRail: Rail | null = null
+  private railCool = 0
+  /** How far the board still is from its place on the rail it has just locked on to. */
+  private railOff = { x: 0, y: 0, z: 0 }
+
+  /** The wall the outline was last pushed out of, and how long ago. */
+  private wallN = { x: 0, z: 0 }
+  private wallT = 1
+  /** That touch was the first of a wall, not more of one the board was already against. */
+  private fresh = false
+  /** Counts down from the board being worked out of a gap it was stuck across, while it will not be steered back in. */
+  private wedged = 0
+
+  bailT = 0
+  tumble = { x: 0, y: 0, z: 0 }
+  private tumbleV = { x: 0, y: 0, z: 0 }
+
+  combo: ComboEntry[] = []
+  private landT = -1
+  private gapsDone = new Set<string>()
+  score = 0
+  bestCombo = 0
+  tricksLanded = 0
+
+  /** Smoothed for drawing: lean into a turn, and the tilt of the ground under the wheels. */
+  lean = 0
+  pitch = 0
+  roll = 0
+
+  events: SimEvent[] = []
+
+  /**
+   * `seed` starts the sim's own random numbers (how a bailed board tumbles), so
+   * the same inputs always give the same run: a test can replay one.
+   */
+  constructor(
+    public stats: Stats,
+    private seed = 2003,
+  ) {}
+
+  /** A fresh session. The random numbers carry on, so a second session's bails differ from the first's. */
+  reset() {
+    Object.assign(this, new Sim(this.stats, this.seed))
+  }
+
+  /** The next random number, 0 to 1 (mulberry32). */
+  private random() {
+    this.seed = (this.seed + 0x6d2b79f5) | 0
+    let t = this.seed
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+
+  get speed() {
+    return this.mode === 'ride' ? Math.abs(this.s) : this.mode === 'grind' ? this.railSpeed : Math.hypot(this.vx, this.vz)
+  }
+
+  /** +1 when the nose leads, -1 when the tail does. */
+  get lead() {
+    if (this.mode === 'ride') return this.s >= 0 ? 1 : -1
+    return this.vx * Math.sin(this.heading) - this.vz * Math.cos(this.heading) >= 0 ? 1 : -1
+  }
+
+  comboTotal() {
+    let sum = 0
+    for (const e of this.combo) sum += Math.round(e.pts)
+    return sum * this.combo.length
+  }
+
+  private add(name: string, pts: number): ComboEntry {
+    let n = 0
+    for (const e of this.combo) if (e.name === name) n++
+    const e = { name, pts: Math.max(5, Math.round((pts * Math.pow(0.65, n)) / 5) * 5) }
+    this.combo.push(e)
+    this.landT = -1
+    this.events.push({ t: 'trick', name, pts: e.pts })
+    return e
+  }
+
+  private bank() {
+    if (!this.combo.length) return
+    const pts = this.comboTotal()
+    this.score += pts
+    this.tricksLanded += this.combo.length
+    if (pts > this.bestCombo) this.bestCombo = pts
+    this.events.push({ t: 'bank', pts, mult: this.combo.length })
+    this.combo = []
+    this.gapsDone.clear()
+    this.manualN = 0
+    this.landT = -1
+  }
+
+  /** Bank whatever is standing (the bell rang while rolling away). */
+  settle() {
+    if (this.mode === 'ride' && !this.manual) this.bank()
+  }
+
+  step(dt: number, inp: Input) {
+    this.railCool -= dt
+    this.wallT += dt
+    this.wedged -= dt
+    if (this.mode === 'ride') this.ride(dt, inp)
+    else if (this.mode === 'air') this.air(dt, inp)
+    else if (this.mode === 'grind') this.grinding(dt, inp)
+    else this.bailing(dt)
+    this.settleTilt(dt)
+  }
+
+  // ---- rolling ----
+
+  private ride(dt: number, inp: Input) {
+    const st = this.stats
+    const mag = Math.min(1, Math.hypot(inp.sx, inp.sz))
+    const steering = mag > 0.18
+    let turned = 0
+    /** The thumb is pushing the board square into the wall it is against. */
+    let pressing = false
+    if (steering) {
+      // Thumb pressed into a wall the board is against: steer along the wall, the way the thumb leans.
+      let px = inp.sx
+      let pz = inp.sz
+      if (this.wallT < 0.05) {
+        const into = px * this.wallN.x + pz * this.wallN.z
+        const ax = px - into * this.wallN.x
+        const az = pz - into * this.wallN.z
+        if (into < 0) {
+          if (Math.hypot(ax, az) > 0.35 * mag) {
+            px = ax
+            pz = az
+          } else pressing = true
+        }
+      }
+      const phi = Math.atan2(px, -pz)
+      let push = this.s >= 0 ? 1 : -1
+      let delta: number
+      if (Math.abs(this.s) < 0.6) {
+        // Nearly stopped: push off with whichever end is nearer to where the thumb points.
+        const d0 = wrap(phi - this.heading)
+        const d1 = wrap(phi - this.heading - Math.PI)
+        if (Math.abs(d1) < Math.abs(d0)) {
+          push = -1
+          delta = d1
+        } else {
+          push = 1
+          delta = d0
+        }
+      } else delta = wrap(phi - this.heading - (this.s < 0 ? Math.PI : 0))
+      if (Math.abs(delta) > 2.3 && Math.abs(this.s) >= 0.6) {
+        // Pulling straight back is the brake.
+        this.s -= Math.sign(this.s) * 11 * dt
+      } else {
+        const rate = this.wedged > 0 ? 0 : st.turn * (this.manual ? 0.55 : 1)
+        turned = clamp(delta, -rate * dt, rate * dt)
+        this.heading = wrap(this.heading + turned)
+        const top = this.manual ? 0 : st.speed * mag
+        if (Math.abs(delta) < 1.3 && Math.abs(this.s) < top) this.s += push * st.accel * dt
+      }
+    }
+    const drag = (steering && !this.manual ? 0.3 : 1.2) * dt
+    this.s -= Math.sign(this.s) * Math.min(Math.abs(this.s), drag)
+    this.lean += ((turned / dt) * 0.045 * (this.s >= 0 ? 1 : -1) - this.lean) * Math.min(1, 12 * dt)
+
+    const fx = Math.sin(this.heading)
+    const fz = -Math.cos(this.heading)
+
+    // Gravity along a slope.
+    const e = 0.18
+    const hF = heightAt(this.x + fx * e, this.z + fz * e)
+    const hB = heightAt(this.x - fx * e, this.z - fz * e)
+    if (Math.abs(hF - this.y) < 0.25 && Math.abs(hB - this.y) < 0.25) {
+      const g = (hF - hB) / (2 * e)
+      this.s -= ((G * g) / (1 + g * g)) * dt
+    }
+
+    // The trick thumb.
+    if (inp.flick) {
+      this.pop(inp)
+      this.startTrick(inp.flick)
+      return
+    }
+    if (inp.release) {
+      this.pop(inp)
+      return
+    }
+    if (inp.hold) {
+      this.holdT += dt
+      if (!this.manual && this.holdT > 0.14 && Math.abs(this.s) > 0.8) this.startManual()
+    } else {
+      this.holdT = 0
+      if (this.manual) {
+        this.manual = 0
+        this.landT = 0.05
+      }
+    }
+    if (this.manual && this.manualEntry) {
+      this.manualT += dt
+      this.manualEntry.pts += 130 * dt
+      if (Math.abs(this.s) < 0.5) {
+        this.manual = 0
+        this.landT = 0.01
+      } else if (this.manualT > this.manualLimit) {
+        this.bail()
+        return
+      }
+    }
+    if (this.landT >= 0 && !this.manual && (!inp.hold || Math.abs(this.s) <= 0.8)) {
+      this.landT -= dt
+      if (this.landT < 0) this.bank()
+    }
+
+    // Move, and let whatever the outline has run into push back.
+    const ox = this.x
+    const oz = this.z
+    this.x += fx * this.s * dt
+    this.z += fz * this.s * dt
+    if (this.shove(this.y, STEP_UP, (Math.abs(this.s) + 3) * dt)) {
+      const fresh = this.fresh
+      const into = -(fx * this.wallN.x + fz * this.wallN.z) * this.s
+      const before = Math.abs(this.s)
+      if (into > 0) {
+        const square = Math.min(1, into / before)
+        // Square on and at speed, it bounces back the way it came. Otherwise it keeps what runs along the wall,
+        // scrapes while it leans on it, and is turned to run along it (unless the thumb insists).
+        if (fresh && square > 0.92 && into > 1) this.s *= -0.3
+        else {
+          if (fresh) this.s *= Math.sqrt(1 - square * square)
+          else this.s *= 1 - Math.min(1, 10 * square * square * dt)
+          const dot = fx * this.wallN.x + fz * this.wallN.z
+          const ax = fx - dot * this.wallN.x
+          const az = fz - dot * this.wallN.z
+          if (!pressing && this.wedged <= 0 && Math.hypot(ax, az) > 0.2) {
+            const rate = (4 + 12 * square) * dt
+            this.heading = wrap(this.heading + clamp(wrap(Math.atan2(ax, -az) - Math.atan2(fx, -fz)), -rate, rate))
+          }
+        }
+        if (fresh && into > 1.2) this.events.push({ t: 'bonk', speed: before })
+      }
+    }
+    const nx = this.x
+    const nz = this.z
+    const hN = heightAt(nx, nz)
+    if (hN - this.y > STEP_UP) {
+      // Still a step too tall under the middle: stay put.
+      this.x = ox
+      this.z = oz
+      this.s *= -0.3
+      this.vyG = 0
+      return
+    }
+    if (this.y + this.vyG * dt - hN > 0.05) {
+      this.y += this.vyG * dt
+      this.takeoff(fx * this.s, fz * this.s, this.vyG, false)
+      return
+    }
+    // How fast the slope is carrying the board up, for when it runs out. The edge of a step is not a slope.
+    this.vyG = gradeAt(nx, nz, fx, fz) * this.s
+    this.y = hN
+  }
+
+  /**
+   * Push the board out of every wall its outline overlaps, for wheels at height y that climb `step`,
+   * moving it no further than `cap`. The deepest disc goes first, and the push both moves the board
+   * and turns it about its middle. True if anything was touched: `wallN` is then the way out.
+   */
+  private shove(y: number, step: number, cap: number, turn = true): boolean {
+    let sx = 0
+    let sz = 0
+    let moved = 0
+    let netX = 0
+    let netZ = 0
+    let net = 0
+    let spun = 0
+    for (let pass = 0; pass < 4; pass++) {
+      const fx = Math.sin(this.heading)
+      const fz = -Math.cos(this.heading)
+      let depth = 0
+      let at = 0
+      let nx = 0
+      let nz = 0
+      for (const o of DISCS) {
+        if (!wall(this.x, this.z, this.x + fx * o, this.z + fz * o, DISC + SKIN, y, step, hit)) continue
+        if (pass === 0) {
+          sx += hit.nx * hit.depth
+          sz += hit.nz * hit.depth
+          const deep = Math.max(0, hit.depth - SKIN)
+          netX += hit.nx * deep
+          netZ += hit.nz * deep
+          net += deep
+        }
+        if (hit.depth - SKIN <= depth) continue
+        depth = hit.depth - SKIN
+        at = o
+        nx = hit.nx
+        nz = hit.nz
+      }
+      depth = Math.min(depth, cap - moved)
+      if (depth <= 1e-5) break
+      moved += depth
+      // The lever the wall has on the board: none square on to an end, the most side on.
+      const lever = turn ? at * (-fz * nx + fx * nz) : 0
+      const k = depth / (1 + (lever * lever) / GYRATION)
+      this.x += nx * k
+      this.z += nz * k
+      this.heading = wrap(this.heading + (k * lever) / GYRATION)
+      spun += (k * lever) / GYRATION
+    }
+    const l = Math.hypot(sx, sz)
+    if (l < 1e-9) return false
+    const same = (sx * this.wallN.x + sz * this.wallN.z) / l
+    // Pushed both ways, at once or turn about, it is wedged across a gap it does not fit: keep turning it the way the walls do until it does.
+    if (turn && ((net > 0.02 && Math.hypot(netX, netZ) < net * 0.4) || (moved > 0.01 && this.wallT < 0.06 && same < -0.5))) {
+      this.heading = wrap(this.heading + (spun < 0 ? -1 : 1) * cap * 1.2)
+      this.wedged = 0.15
+    }
+    this.fresh = this.wallT > 0.12 || same < 0.7
+    this.wallN.x = sx / l
+    this.wallN.z = sz / l
+    this.wallT = 0
+    return true
+  }
+
+  private startManual() {
+    // Rolling tail first, the wheels left on the floor are the nose's.
+    const nose = this.s < 0
+    this.manual = nose ? 2 : 1
+    this.manualT = 0
+    this.manualLimit = this.stats.balance * Math.pow(0.85, this.manualN)
+    this.manualN++
+    this.manualEntry = this.add(nose ? 'Nose Manual' : 'Manual', 50)
+    this.events.push({ t: 'manual' })
+  }
+
+  private pop(_inp: Input) {
+    this.events.push({ t: 'pop' })
+    this.takeoff(Math.sin(this.heading) * this.s, -Math.cos(this.heading) * this.s, this.stats.pop + Math.max(0, this.vyG), true)
+  }
+
+  private takeoff(vx: number, vz: number, vy: number, popped: boolean) {
+    this.mode = 'air'
+    this.vx = vx
+    this.vz = vz
+    this.vy = vy
+    this.airT = 0
+    this.airSpin = 0
+    this.popped = popped
+    this.tx = this.x
+    this.tz = this.z
+    this.assist = false
+    this.manual = 0
+    this.vyG = 0
+    if (this.combo.length) this.landT = -1
+  }
+
+  // ---- flip tricks ----
+
+  private startTrick(f: Flick) {
+    if (this.trick) {
+      this.queued = f
+      return
+    }
+    this.trick = flickTricks[f]
+    this.trickT = 0
+    this.trickDur = this.trick.dur * this.stats.flipTime
+    this.queued = null
+  }
+
+  private finishTrick() {
+    const t = this.trick
+    if (!t) return
+    this.heading = wrap(this.heading + t.shuv * Math.PI)
+    this.flipA = this.shuvA = this.wrapA = 0
+    this.trick = null
+    this.add(t.name, t.pts)
+    if (this.queued) this.startTrick(this.queued)
+  }
+
+  private trickProgress() {
+    return this.trick ? this.trickT / this.trickDur : 1
+  }
+
+  private spinEntry() {
+    const n = Math.floor((Math.abs(this.airSpin) + 0.6) / Math.PI)
+    if (n >= 1) this.add(`${this.airSpin > 0 ? 'BS' : 'FS'} ${n * 180}`, 80 * n + 40 * n * n)
+    this.airSpin = 0
+  }
+
+  // ---- in the air ----
+
+  private air(dt: number, inp: Input) {
+    this.airT += dt
+    this.vy -= G * dt
+
+    // Thumb to one side of the way you are going spins the board.
+    const sp = Math.hypot(this.vx, this.vz)
+    const tx = sp > 0.3 ? this.vx / sp : Math.sin(this.heading)
+    const tz = sp > 0.3 ? this.vz / sp : -Math.cos(this.heading)
+    const side = -inp.sx * tz + inp.sz * tx
+    if (Math.abs(side) > 0.4) {
+      const step = Math.sign(side) * this.stats.turn * 2.6 * Math.min(1, Math.abs(side) * 1.3) * dt
+      this.heading = wrap(this.heading + step)
+      this.airSpin += step
+      this.assist = false
+    } else if (this.assist && sp > 0.3) {
+      // Coming off a slide: square the board up with where it is going.
+      const a = Math.atan2(this.vx, -this.vz)
+      const d0 = wrap(a - this.heading)
+      const d1 = wrap(a + Math.PI - this.heading)
+      const d = Math.abs(d0) <= Math.abs(d1) ? d0 : d1
+      this.heading = wrap(this.heading + clamp(d, -8 * dt, 8 * dt))
+    }
+
+    if (inp.flick) this.startTrick(inp.flick)
+    if (this.trick) {
+      this.trickT += dt
+      const p = Math.min(1, this.trickT / this.trickDur)
+      this.flipA = this.trick.flip * TAU * p
+      this.shuvA = this.trick.shuv * Math.PI * p
+      this.wrapA = this.trick.wrap * TAU * p
+      if (p >= 1) this.finishTrick()
+    }
+
+    if (inp.hold && this.vy < 1.5 && this.airT > 0.1 && this.trickProgress() >= 0.7) {
+      if (this.findRail(inp)) return
+    }
+
+    const ox = this.x
+    const oz = this.z
+    const ny = this.y + this.vy * dt
+    this.x += this.vx * dt
+    this.z += this.vz * dt
+    if (this.shove(ny, STEP_AIR, (sp + 3) * dt, false)) {
+      const fresh = this.fresh
+      const into = -(this.vx * this.wallN.x + this.vz * this.wallN.z)
+      if (into > 0) {
+        this.vx += this.wallN.x * into * 1.3
+        this.vz += this.wallN.z * into * 1.3
+        if (fresh && into > 1.2) this.events.push({ t: 'bonk', speed: into })
+      }
+    }
+    if (this.vy < -CLIP_SPEED && this.clip(ny, inp)) return
+    const hN = heightAt(this.x, this.z)
+    if (ny <= hN) {
+      if (hN - ny < STEP_AIR || heightAt(ox, oz) >= hN - 0.05) {
+        this.y = hN
+        this.land(inp)
+        return
+      }
+      // Under the lip of something after all: come down where it was.
+      this.x = ox
+      this.z = oz
+      this.vx *= -0.3
+      this.vz *= -0.3
+      const h0 = heightAt(ox, oz)
+      if (ny <= h0) {
+        this.y = h0
+        this.land(inp)
+        return
+      }
+    }
+    this.y = ny
+  }
+
+  /**
+   * The underside coming down on an edge: a rail, or the lip of a ledge under one end of the board.
+   * With the trick thumb held that is a grind. Otherwise the board clacks off it and hops, carrying
+   * on over if it has the speed and sliding off the near side if it has not.
+   */
+  private clip(ny: number, inp: Input): boolean {
+    const fx = Math.sin(this.heading)
+    const fz = -Math.cos(this.heading)
+    const skip = this.railCool > 0 ? this.lastRail : null
+    let top = -1
+    let nx = 0
+    let nz = 0
+    let over = false
+    for (const o of DISCS) {
+      if (!perch(this.x, this.z, this.x + fx * o, this.z + fz * o, this.y, ny, STEP_AIR, skip, hit) || hit.top <= top) continue
+      top = hit.top
+      nx = hit.nx
+      nz = hit.nz
+      over = hit.depth > 0
+    }
+    if (top < 0) return false
+    this.y = top
+    if (inp.hold && this.trickProgress() >= 0.7 && this.findRail(inp, 0.75)) return true
+    if (this.trick && this.trickProgress() < 0.72) {
+      this.bail()
+      return true
+    }
+    this.events.push({ t: 'bonk', speed: -this.vy })
+    this.vy = Math.max(1.4, -this.vy * 0.3)
+    // A board that is right over a rail is tipped off its near side; one with no speed slides back off the edge.
+    const out = this.vx * nx + this.vz * nz
+    if (over) {
+      if (out < 1.2) {
+        this.vx += nx * (1.2 - out)
+        this.vz += nz * (1.2 - out)
+      }
+    } else if (Math.hypot(this.vx, this.vz) < 1) {
+      this.vx = nx * 1.2
+      this.vz = nz * 1.2
+    }
+    return true
+  }
+
+  private findRail(inp: Input, reach = 0.36): boolean {
+    for (const r of rails) {
+      if (r === this.lastRail && this.railCool > 0) continue
+      const dx = r.bx - r.ax
+      const dz = r.bz - r.az
+      const t = ((this.x - r.ax) * dx + (this.z - r.az) * dz) / (r.len * r.len)
+      if (t < 0.02 || t > 0.98) continue
+      const d = Math.hypot(this.x - (r.ax + dx * t), this.z - (r.az + dz * t))
+      if (d > reach) continue
+      const ry = r.ay + (r.by - r.ay) * t
+      if (this.y - ry > 0.28 || this.y - ry < -0.16) continue
+      this.lock(r, t, inp)
+      return true
+    }
+    return false
+  }
+
+  private lock(r: Rail, t: number, inp: Input) {
+    if (this.trick) this.finishTrick()
+    this.queued = null
+    this.spinEntry()
+    const ux = (r.bx - r.ax) / r.len
+    const uz = (r.bz - r.az) / r.len
+    const along = this.vx * ux + this.vz * uz
+    let dir = along >= 0 ? 1 : -1
+    if (Math.abs(along) < 0.3) dir = Math.sin(this.heading) * ux - Math.cos(this.heading) * uz >= 0 ? 1 : -1
+    const railAng = Math.atan2(ux * dir, -uz * dir)
+    let rel = wrap(this.heading - railAng)
+    let rev = false
+    if (rel > Math.PI / 2) {
+      rel -= Math.PI
+      rev = true
+    } else if (rel < -Math.PI / 2) {
+      rel += Math.PI
+      rev = true
+    }
+    const a = Math.abs(rel)
+    const fwd = (inp.sx * ux + inp.sz * uz) * dir
+    let kind: GrindKind
+    if (a < 0.42) kind = fwd > 0.45 ? grinds.nose : fwd < -0.45 ? grinds.five0 : grinds.fifty
+    else if (a < 1.05) kind = rel > 0 ? grinds.crooked : grinds.smith
+    else kind = fwd > 0.45 ? grinds.noseslide : fwd < -0.45 ? grinds.tailslide : grinds.board
+    const side = rel >= 0 ? 1 : -1
+    this.grindYaw = railAng + (rev ? Math.PI : 0) + side * Math.abs(kind.yaw)
+    this.grindTilt = kind.tilt * (rev ? -1 : 1)
+    this.mode = 'grind'
+    this.rail = r
+    this.railT = t
+    this.railDir = dir
+    this.railSpeed = Math.max(Math.abs(along), 2.6)
+    this.grind = kind
+    this.grindEntry = this.add(kind.name, kind.pts)
+    this.railOff.x = this.x - (r.ax + (r.bx - r.ax) * t)
+    this.railOff.y = this.y - (r.ay + (r.by - r.ay) * t)
+    this.railOff.z = this.z - (r.az + (r.bz - r.az) * t)
+    this.events.push({ t: 'grind', on: true })
+  }
+
+  private grinding(dt: number, inp: Input) {
+    const r = this.rail
+    if (!r || !this.grindEntry) return
+    const ux = ((r.bx - r.ax) / r.len) * this.railDir
+    const uz = ((r.bz - r.az) / r.len) * this.railDir
+    const slope = ((r.by - r.ay) / r.len) * this.railDir
+    this.railSpeed = Math.max(1.4, this.railSpeed + (-G * 0.5 * slope - 0.25) * dt)
+    this.railT += (this.railDir * this.railSpeed * dt) / r.len
+    this.grindEntry.pts += 170 * dt
+    const t = clamp(this.railT, 0, 1)
+    // Ease on to the rail from wherever it was caught, then stay exactly on it.
+    const k = Math.exp(-22 * dt)
+    const lag = this.railOff
+    lag.x *= k
+    lag.y *= k
+    lag.z *= k
+    this.x = r.ax + (r.bx - r.ax) * t + lag.x
+    this.z = r.az + (r.bz - r.az) * t + lag.z
+    this.y = r.ay + (r.by - r.ay) * t + lag.y
+    this.heading = wrap(this.heading + wrap(this.grindYaw - this.heading) * Math.min(1, 14 * dt))
+
+    const off = this.railT <= 0 || this.railT >= 1
+    const hop = !!inp.flick || inp.release || !inp.hold
+    if (!off && !hop) return
+    let vx = ux * this.railSpeed
+    let vz = uz * this.railSpeed
+    let vy = slope * this.railSpeed
+    if (hop) {
+      // Hop off toward the side the steering thumb leans.
+      const side = -inp.sx * uz + inp.sz * ux
+      vx += -uz * side * 1.4
+      vz += ux * side * 1.4
+      vy = Math.max(vy, 0) + this.stats.pop * 0.9
+      this.events.push({ t: 'pop' })
+    }
+    this.events.push({ t: 'grind', on: false })
+    this.lastRail = r
+    this.railCool = 0.35
+    this.rail = null
+    this.grind = null
+    this.grindTilt = 0
+    this.takeoff(vx, vz, vy, hop)
+    this.assist = true
+    if (inp.flick) this.startTrick(inp.flick)
+  }
+
+  // ---- landing and falling ----
+
+  private land(inp: Input) {
+    const hard = -this.vy
+    if (this.trick) {
+      if (this.trickProgress() >= 0.72) this.finishTrick()
+      else {
+        this.bail()
+        return
+      }
+    }
+    this.queued = null
+    this.spinEntry()
+    if (this.airT > 0.3) {
+      for (const s of solids) {
+        if (!s.gap || this.gapsDone.has(s.gap.name) || !clears(s, this.tx, this.tz, this.x, this.z)) continue
+        this.gapsDone.add(s.gap.name)
+        this.add(s.gap.name, s.gap.pts)
+      }
+    }
+    if (this.popped && !this.combo.length && this.airT > 0.3) this.add('Ollie', 25)
+
+    const sp = Math.hypot(this.vx, this.vz)
+    let sketchy = false
+    if (sp > 0.05) {
+      const c = Math.cos(wrap(this.heading - Math.atan2(this.vx, -this.vz)))
+      sketchy = Math.abs(c) < 0.64
+      this.s = (c >= 0 ? 1 : -1) * sp * (sketchy ? Math.max(Math.abs(c), 0.3) * 0.8 : 1)
+    } else this.s = 0
+    this.mode = 'ride'
+    this.vyG = 0
+    this.holdT = inp.hold ? 1 : 0
+    this.events.push({ t: 'land', hard, sketchy })
+    if (this.combo.length) this.landT = 0.16
+  }
+
+  private bail() {
+    const lost = this.comboTotal()
+    if (this.mode === 'ride') {
+      this.vx = Math.sin(this.heading) * this.s
+      this.vz = -Math.cos(this.heading) * this.s
+      this.vy = 2.2
+    } else this.vy = Math.max(this.vy, 1.6)
+    this.combo = []
+    this.gapsDone.clear()
+    this.manual = 0
+    this.manualN = 0
+    this.landT = -1
+    this.trick = null
+    this.queued = null
+    this.mode = 'bail'
+    this.bailT = 0
+    this.tumble = { x: this.flipA, y: this.shuvA, z: this.wrapA }
+    this.flipA = this.shuvA = this.wrapA = 0
+    const r = () => (this.random() - 0.5) * 2
+    this.tumbleV = { x: 14 * r() + 8, y: 7 * r(), z: 9 * r() }
+    this.events.push({ t: 'bail', lost })
+  }
+
+  private bailing(dt: number) {
+    this.bailT += dt
+    const ox = this.x
+    const oz = this.z
+    this.x += this.vx * dt
+    this.z += this.vz * dt
+    if (this.shove(this.y, STEP_UP, (Math.hypot(this.vx, this.vz) + 3) * dt)) {
+      const into = -(this.vx * this.wallN.x + this.vz * this.wallN.z)
+      if (into > 0) {
+        this.vx += this.wallN.x * into * 1.3
+        this.vz += this.wallN.z * into * 1.3
+      }
+    }
+    if (heightAt(this.x, this.z) > this.y + STEP_AIR) {
+      this.x = ox
+      this.z = oz
+      this.vx *= -0.3
+      this.vz *= -0.3
+    }
+    const h = heightAt(this.x, this.z)
+    this.vy -= G * dt
+    this.y += this.vy * dt
+    const down = this.y <= h
+    if (down) {
+      this.y = h
+      this.vy = this.vy < -1.5 ? -this.vy * 0.3 : 0
+    }
+    const slow = Math.exp(-(down ? 5 : 0.6) * dt)
+    this.vx *= slow
+    this.vz *= slow
+    const spin = Math.exp(-(down ? 4 : 0.4) * dt)
+    this.tumble.x += this.tumbleV.x * dt
+    this.tumble.y += this.tumbleV.y * dt
+    this.tumble.z += this.tumbleV.z * dt
+    this.tumbleV.x *= spin
+    this.tumbleV.y *= spin
+    this.tumbleV.z *= spin
+    if (this.bailT > 1.15) {
+      this.heading = wrap(this.heading + this.tumble.y)
+      this.tumble = { x: 0, y: 0, z: 0 }
+      this.y = h
+      this.s = 0
+      this.vyG = 0
+      this.holdT = 0
+      this.mode = 'ride'
+    }
+  }
+
+  /** The tilt of whatever the wheels are standing on, eased so edges don't snap. */
+  private settleTilt(dt: number) {
+    let p = 0
+    let r = 0
+    if (this.mode === 'ride') {
+      const fx = Math.sin(this.heading)
+      const fz = -Math.cos(this.heading)
+      const hf = heightAt(this.x + fx * 0.3, this.z + fz * 0.3)
+      const hb = heightAt(this.x - fx * 0.3, this.z - fz * 0.3)
+      const hr = heightAt(this.x - fz * 0.12, this.z + fx * 0.12)
+      const hl = heightAt(this.x + fz * 0.12, this.z - fx * 0.12)
+      if (Math.abs(hf - hb) < 0.5) p = Math.atan2(hf - hb, 0.6)
+      if (Math.abs(hr - hl) < 0.2) r = Math.atan2(hl - hr, 0.24)
+    } else this.lean *= Math.exp(-8 * dt)
+    const k = Math.min(1, 16 * dt)
+    this.pitch += (p - this.pitch) * k
+    this.roll += (r - this.roll) * k
+  }
+}

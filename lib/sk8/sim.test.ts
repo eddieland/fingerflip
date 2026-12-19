@@ -59,6 +59,45 @@ test('pushing reaches the wheels’ top speed and stops there', () => {
   assert.ok(sim.speed <= top + sim.stats.accel * DT, `ran away to ${sim.speed}`)
 })
 
+test('a kick sends a standing board off the way the thumb points, and kicks stack past top speed', () => {
+  const { sim, log, tap, run } = session()
+  tap({ ...RIGHT, kick: true })
+  assert.ok(Math.abs(wrapTo(sim.heading - EAST)) < 1e-9, `facing ${sim.heading}`)
+  const one = sim.speed
+  assert.ok(one > 2, `kicked to ${one}`)
+  tap({ ...RIGHT, kick: true })
+  tap({ ...RIGHT, kick: true })
+  assert.ok(sim.speed > sim.stats.speed * 1.2, `three kicks only made ${sim.speed}`)
+  assert.ok(sim.speed <= sim.stats.speed * 1.45 + 1e-9, `ran away to ${sim.speed}`)
+  assert.deepEqual(log, ['kick', 'kick', 'kick'])
+  // Left alone it wears back down.
+  const fast = sim.speed
+  run(1)
+  assert.ok(sim.speed < fast - 1, `still at ${sim.speed}`)
+  assert.ok(sim.x > 2.9 + 3, `only got to ${sim.x}`)
+})
+
+test('kicked back against the way it rolls, the board stops', () => {
+  const { sim, tap, run } = session()
+  run(1, NORTH)
+  tap({ sz: 1, kick: true })
+  assert.ok(sim.speed < 1, `still rolling at ${sim.speed}`)
+})
+
+test('left to roll, a board coasts a long way on the floorboards and not far on the rug', () => {
+  const coast = (x: number, z: number, heading: number) => {
+    const { sim, until } = session()
+    Object.assign(sim, { x, z, heading, s: 3 })
+    until({}, () => sim.speed === 0)
+    return Math.hypot(sim.x - x, sim.z - z)
+  }
+  // West from the start, along the bottom of the room; north up the rug's open side.
+  const floor = coast(2.9, 9.6, -EAST)
+  const rug = coast(-3, 5, 0)
+  assert.ok(floor > 4.5, `rolled ${floor} on the floor`)
+  assert.ok(rug < floor / 2, `rolled ${rug} on the rug, ${floor} on the floor`)
+})
+
 test('lifting the trick thumb is an ollie worth 25', () => {
   const { sim, log, run, tap } = session()
   run(1, NORTH)

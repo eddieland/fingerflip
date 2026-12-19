@@ -18,7 +18,7 @@
 // edge of a ledge, the underside clips it and hops (`clip`) rather than
 // passing through.
 
-import { clears, gradeAt, heightAt, perch, rails, solids, START, wall, type Contact, type Rail } from './park'
+import { clears, gradeAt, heightAt, onRug, perch, rails, solids, START, wall, type Contact, type Rail } from './park'
 import type { Stats } from './progress'
 import { flickTricks, grinds, type Flick, type GrindKind, type Trick } from './tricks'
 
@@ -32,6 +32,8 @@ export type Input = {
   flick: Flick | null
   /** One-shot: the trick thumb lifted this frame. */
   release: boolean
+  /** One-shot: the steering thumb flicked, kicking the board off the way it points (sx, sz). */
+  kick?: boolean
 }
 
 export type SimEvent =
@@ -43,6 +45,7 @@ export type SimEvent =
   | { t: 'grind'; on: boolean }
   | { t: 'manual' }
   | { t: 'bonk'; speed: number }
+  | { t: 'kick' }
 
 export type ComboEntry = { name: string; pts: number }
 
@@ -60,6 +63,16 @@ const GYRATION = 0.1
 const CLIP_SPEED = 1.2
 /** Closer to a wall than this counts as touching it, so a board sliding along one stays in touch. */
 const SKIN = 0.02
+/** A kick adds this much of the wheels' top speed, up to `KICK_TOP` of it; faster than top speed bleeds off at `OVER` a second. */
+const KICK = 0.6
+const KICK_TOP = 1.45
+const OVER = 0.9
+/** How fast a board left to roll slows, on the floorboards and on the rug. */
+const COAST = 0.8
+const COAST_RUG = 2.2
+/** A bail: the board tumbles for `TUMBLE` seconds, then the hand picks it up and puts it down, ready by `BAIL`. */
+export const TUMBLE = 0.55
+export const BAIL = 0.9
 
 const hit: Contact = { nx: 0, nz: 0, depth: 0, top: 0, solid: null }
 
@@ -283,7 +296,11 @@ export class Sim {
         if (Math.abs(delta) < 1.3 && Math.abs(this.s) < top) this.s += push * st.accel * dt
       }
     }
-    const drag = (steering && !this.manual ? 0.3 : 1.2) * dt
+    if (inp.kick && !this.manual) this.kick(inp)
+    // Wheels on the floorboards roll a long way; the rug soaks a board up. Faster than the wheels go, a kick wears off.
+    const rug = onRug(this.x, this.z) && this.y < 0.01
+    const over = Math.max(0, Math.abs(this.s) - st.speed)
+    const drag = ((steering && !this.manual ? 0.3 : this.manual ? 1.2 : rug ? COAST_RUG : COAST) + over * OVER) * dt
     this.s -= Math.sign(this.s) * Math.min(Math.abs(this.s), drag)
     this.lean += ((turned / dt) * 0.045 * (this.s >= 0 ? 1 : -1) - this.lean) * Math.min(1, 12 * dt)
 
@@ -444,6 +461,36 @@ export class Sim {
     this.wallN.z = sz / l
     this.wallT = 0
     return true
+  }
+
+  /**
+   * A flick of the steering thumb kicks the board off the way it points: from a standstill it is spun to face that
+   * way and sent off, rolling it is sped up (and turned a little toward it), and kicked back against the way it is
+   * going it is stopped. Kicks stack past the wheels' top speed, which then wears off.
+   */
+  private kick(inp: Input) {
+    const st = this.stats
+    const mag = Math.hypot(inp.sx, inp.sz)
+    const phi = mag > 0.25 ? Math.atan2(inp.sx, -inp.sz) : this.heading + (this.s < 0 ? Math.PI : 0)
+    const boost = st.speed * KICK
+    const top = st.speed * KICK_TOP
+    this.events.push({ t: 'kick' })
+    if (Math.abs(this.s) < 0.6) {
+      const d0 = wrap(phi - this.heading)
+      const d1 = wrap(phi - this.heading - Math.PI)
+      const back = Math.abs(d1) < Math.abs(d0)
+      this.heading = wrap(this.heading + (back ? d1 : d0))
+      this.s = (back ? -1 : 1) * Math.min(top, Math.abs(this.s) + boost)
+      return
+    }
+    const dir = this.s >= 0 ? 1 : -1
+    const delta = wrap(phi - this.heading - (dir < 0 ? Math.PI : 0))
+    if (Math.abs(delta) > 2.3) {
+      this.s *= 0.15
+      return
+    }
+    this.heading = wrap(this.heading + clamp(delta, -0.5, 0.5))
+    this.s = dir * Math.min(top, Math.abs(this.s) + boost * Math.max(0.3, Math.cos(delta)))
   }
 
   private startManual() {
@@ -819,6 +866,11 @@ export class Sim {
 
   private bailing(dt: number) {
     this.bailT += dt
+    // Once the hand has it, it goes nowhere.
+    if (this.bailT > TUMBLE) {
+      this.vx = 0
+      this.vz = 0
+    }
     const ox = this.x
     const oz = this.z
     this.x += this.vx * dt
@@ -854,8 +906,8 @@ export class Sim {
     this.tumbleV.x *= spin
     this.tumbleV.y *= spin
     this.tumbleV.z *= spin
-    if (this.bailT > 1.15) {
-      this.heading = wrap(this.heading + this.tumble.y)
+    if (this.bailT > BAIL) {
+      // Picked up and put back down the way it was going (the game draws the hand doing it).
       this.tumble = { x: 0, y: 0, z: 0 }
       this.y = h
       this.s = 0

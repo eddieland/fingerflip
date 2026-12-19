@@ -1,0 +1,234 @@
+/**
+ * Looks at what a type check and a build cannot: the game's WebGL canvas. Run with `pnpm capture` after `pnpm build`:
+ * it serves the build, opens each shot below in headless Chromium at a desktop and/or a phone viewport, and writes a
+ * screenshot of each to .captures/.
+ *
+ * A shot fails when
+ *   - its canvas is blank (one flat colour: nothing was drawn, or the context was lost),
+ *   - the page logged an error or threw,
+ *   - what the shot plays did not happen (the session must land a kickflip and show its score), or
+ *   - a frame costs more than `CEILINGS` allow.
+ *
+ *   pnpm capture            every shot
+ *   pnpm capture shop       only the shots whose name contains "shop"
+ *
+ * Headless Chromium draws WebGL in software, so this proves what is drawn and how many draw calls it took, never how
+ * fast. Open the screenshots after changing a scene: passing only means nothing is broken, not that it looks right.
+ */
+import { spawn } from "node:child_process"
+import { existsSync } from "node:fs"
+import { mkdir, rm } from "node:fs/promises"
+import path from "node:path"
+import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright"
+
+const PORT = 4173
+const ORIGIN = `http://127.0.0.1:${PORT}`
+const OUT = path.join(process.cwd(), ".captures")
+
+/** Brightest minus darkest, 0 to 255, of the canvas shrunk to 32 by 32. Below this it is blank. */
+const MIN_CONTRAST = 16
+
+/**
+ * The most a frame of Fingerflip may cost. Draw calls are what a phone's CPU pays for, so their ceiling is about a
+ * quarter above the dearest shot today (191, the played session; each run prints the numbers). A new
+ * obstacle that passes it wants merging into a mesh that is already there, or the ceiling raising on purpose. The
+ * rest have more room: they are here to catch a leak or a runaway loop, not a new book on the floor.
+ */
+const CEILINGS = { calls: 240, triangles: 20_000, textures: 100, geometries: 130 }
+
+/** The desktop viewport is a 14-inch MacBook Pro's browser window, near enough: wide, and not very tall. */
+type View = { name: "desktop" | "phone"; context: BrowserContextOptions }
+const DESKTOP: View = { name: "desktop", context: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 } }
+const PHONE: View = { name: "phone", context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } }
+
+type Counters = { calls: number; triangles: number; points: number; geometries: number; textures: number }
+type Sk8Window = { sk8?: { counters(): Counters; state(): { mode: string; speed: number; score: number } } }
+
+type Shot = {
+  name: string
+  path: string
+  views: View[]
+  /** Put the page in the state to photograph, once it is ready. Throw if it cannot get there. */
+  act?: (page: Page) => Promise<void>
+}
+
+const SK8 = "main.sk8 canvas"
+
+/** A save that has seen the help card and makes no noise, so "Drop in" starts a session at once. */
+const SK8_SAVE = JSON.stringify({ v: 1, seenHelp: true, sound: 0, music: 0 })
+
+const shots: Shot[] = [
+  { name: "title", path: "/?hq", views: [DESKTOP, PHONE] },
+  {
+    name: "shop",
+    path: "/?hq",
+    views: [PHONE],
+    async act(page) {
+      await page.getByRole("button", { name: "Sk8 shop" }).click()
+      await page.waitForTimeout(1000)
+    },
+  },
+  {
+    // A session played from the keyboard: push off, kickflip, roll away. The thumbs, the sim and the HUD all have to
+    // work for the score to read 100.
+    name: "play",
+    path: "/?hq",
+    views: [PHONE],
+    async act(page) {
+      const state = () => page.evaluate(() => (window as unknown as Sk8Window).sk8!.state())
+      const wait = (what: string, test: string) =>
+        page.waitForFunction(test, undefined, { timeout: 30_000 }).catch(async () => {
+          throw new Error(`the session never got to "${what}": ${JSON.stringify(await state())}`)
+        })
+      await page.getByRole("button", { name: "Drop in" }).click()
+      await page.keyboard.down("w")
+      await wait("rolling", "window.sk8.state().speed > 3")
+      await page.keyboard.press("j")
+      await wait("in the air", "window.sk8.state().mode === 'air'")
+      await page.keyboard.up("w")
+      await wait("kickflip banked", "window.sk8.state().score > 0")
+      const { score } = await state()
+      if (score !== 100) throw new Error(`a kickflip banked ${score}, not 100`)
+      // The HUD counts up to the score.
+      await page
+        .locator(".sk8-hud")
+        .getByText("100", { exact: true })
+        .waitFor({ timeout: 10_000 })
+        .catch(() => {
+          throw new Error("the HUD never showed the score of 100")
+        })
+    },
+  },
+]
+
+/** How much the canvas's own pixels vary, read in the frame they were drawn (afterwards a WebGL canvas reads empty). */
+function contrastOf(page: Page, selector: string): Promise<number> {
+  return page.evaluate(
+    (sel) =>
+      new Promise<number>((resolve) => {
+        requestAnimationFrame(() => {
+          const canvas = document.querySelector<HTMLCanvasElement>(sel)
+          const ctx = new OffscreenCanvas(32, 32).getContext("2d")
+          if (!canvas || !ctx) return resolve(-1)
+          ctx.drawImage(canvas, 0, 0, 32, 32)
+          const px = ctx.getImageData(0, 0, 32, 32).data
+          let dark = 255
+          let bright = 0
+          for (let i = 0; i < px.length; i += 4) {
+            const level = (px[i] + px[i + 1] + px[i + 2]) / 3
+            dark = Math.min(dark, level)
+            bright = Math.max(bright, level)
+          }
+          resolve(Math.round(bright - dark))
+        })
+      }),
+    selector,
+  )
+}
+
+/** What draws WebGL 2 in this browser. The software renderer differs between machines; the log says which this was. */
+async function glRenderer(browser: Browser): Promise<string> {
+  const page = await browser.newPage()
+  const name = await page.evaluate(() => {
+    const gl = document.createElement("canvas").getContext("webgl2")
+    const info = gl?.getExtension("WEBGL_debug_renderer_info")
+    return gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : "nothing: no WebGL 2"
+  })
+  await page.close()
+  return name
+}
+
+async function capture(browser: Browser, shot: Shot, view: View): Promise<string[]> {
+  const name = `${shot.name}-${view.name}`
+  const problems: string[] = []
+  const context = await browser.newContext({ ...view.context, reducedMotion: "no-preference" })
+  await context.addInitScript((save) => localStorage.setItem("sk8:v1", save), SK8_SAVE)
+  const page = await context.newPage()
+  /** Not failures, but printed beside one: a warning is often the reason. */
+  const warnings: string[] = []
+  page.on("console", (m) => {
+    if (m.type() === "warning") warnings.push(m.text().slice(0, 300))
+    // Vercel serves its analytics script; a local server has none to give.
+    if (m.type() === "error" && !m.location().url.includes("/_vercel/")) problems.push(`console: ${m.text().slice(0, 300)}`)
+  })
+  page.on("pageerror", (e) => problems.push(`threw: ${String(e).slice(0, 300)}`))
+  try {
+    await page.goto(ORIGIN + shot.path, { waitUntil: "load" })
+    // The game says it is drawing by putting itself on the window.
+    await page.waitForFunction(() => "sk8" in window, undefined, { timeout: 60_000 })
+    await page.getByRole("button", { name: "Drop in" }).waitFor({ timeout: 60_000 })
+    await page.waitForTimeout(1500)
+    await shot.act?.(page)
+
+    const contrast = await contrastOf(page, SK8)
+    if (contrast < MIN_CONTRAST) problems.push(`blank canvas: contrast ${contrast}, expected at least ${MIN_CONTRAST}`)
+    const c = await page.evaluate(() => (window as unknown as Sk8Window).sk8!.counters())
+    for (const key of ["calls", "triangles", "geometries", "textures"] as const) {
+      if (c[key] > CEILINGS[key]) problems.push(`${key}: ${c[key]}, over the ceiling of ${CEILINGS[key]}`)
+    }
+    if (c.calls === 0) problems.push("no draw calls: nothing was rendered")
+    const numbers = `contrast ${contrast}, ${c.calls} draw calls, ${c.triangles} triangles, ${c.geometries} geometries, ${c.textures} textures`
+    console.log(`${problems.length ? "FAIL" : "ok  "} ${name}: ${numbers}`)
+  } catch (e) {
+    problems.push(e instanceof Error ? e.message.split("\n")[0] : String(e))
+    console.log(`FAIL ${name}`)
+  }
+  await page.screenshot({ path: path.join(OUT, `${name}.png`), timeout: 30_000 }).catch(() => problems.push("no screenshot could be taken"))
+  for (const w of problems.length ? [...new Set(warnings)].slice(0, 12) : []) console.log(`     warning: ${w}`)
+  await context.close()
+  return problems.map((p) => `${name}: ${p}`)
+}
+
+/** `next start` on the build, resolved once it answers. */
+async function serve() {
+  if (!existsSync(".next/BUILD_ID")) {
+    console.error("There is no build to look at. Run `pnpm build` first.")
+    process.exit(1)
+  }
+  const server = spawn(path.join("node_modules", ".bin", "next"), ["start", "-p", String(PORT), "-H", "127.0.0.1"], { stdio: ["ignore", "ignore", "inherit"] })
+  let gone = false
+  server.on("exit", () => (gone = true))
+  for (let i = 0; i < 120; i++) {
+    if (gone) break
+    const up = await fetch(ORIGIN + "/", { redirect: "manual" }).then(
+      (r) => r.status < 500,
+      () => false,
+    )
+    if (up) return server
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  server.kill()
+  console.error(`The build would not serve on port ${PORT}.`)
+  process.exit(1)
+}
+
+const only = process.argv[2]
+const wanted = shots.filter((s) => !only || s.name.includes(only))
+if (!wanted.length) {
+  console.error(`No shot's name contains "${only}". The shots are: ${shots.map((s) => s.name).join(", ")}`)
+  process.exit(1)
+}
+
+async function main() {
+  const server = await serve()
+  // Software WebGL everywhere, so a run here and a run in CI draw the same way.
+  const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] })
+  const failures: string[] = []
+  try {
+    console.log(`WebGL 2 is drawn by: ${await glRenderer(browser)}`)
+    await rm(OUT, { recursive: true, force: true })
+    await mkdir(OUT, { recursive: true })
+    for (const shot of wanted) for (const view of shot.views) failures.push(...(await capture(browser, shot, view)))
+  } finally {
+    await browser.close()
+    server.kill()
+  }
+
+  if (failures.length) {
+    console.error(`\n${failures.length} problem(s):\n${failures.join("\n")}`)
+    process.exit(1)
+  }
+  console.log(`\nAll captures passed. The screenshots are in .captures/`)
+}
+
+void main()

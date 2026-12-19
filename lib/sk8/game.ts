@@ -1,0 +1,446 @@
+// The game itself: owns the renderer, the room, the board, the two thumbs and
+// the clock, steps the physics and draws a frame. The React shell around it
+// only shows screens and writes the numbers this hands it.
+
+import * as THREE from 'three'
+import { Audio } from './audio'
+import { Board } from './board'
+import { Controls, type ControlsUi } from './controls'
+import { Particles } from './fx'
+import { onRug, ROOM, SHOW, START } from './park'
+import { Post } from './post'
+import { statsFor, type Slot } from './progress'
+import { Sim } from './sim'
+import type { Fonts } from './textures'
+import { buildWorld, type World } from './world'
+
+export const SESSION_SECONDS = 120
+
+export type Hud = {
+  score: number
+  time: number
+  /** The combo so far, as "Kickflip + 50-50", and what it is worth before the multiplier. */
+  combo: string
+  comboPts: number
+  mult: number
+  /** 0 to 1 while a manual is held (1 is the fall), else -1. */
+  meter: number
+  overtime: boolean
+}
+
+export type SessionResult = { score: number; bestCombo: number; tricks: number }
+
+export type GameEvents = {
+  hud(h: Hud): void
+  trick(name: string, pts: number): void
+  bank(pts: number, mult: number): void
+  bail(lost: number): void
+  sessionEnd(r: SessionResult): void
+}
+
+export type Mode = 'menu' | 'shop' | 'play' | 'paused'
+
+const FOV = 30
+const TAN = Math.tan((FOV / 2) * (Math.PI / 180))
+const TILT = 0.25
+
+export class Game {
+  readonly audio = new Audio()
+  private renderer: THREE.WebGLRenderer
+  private scene = new THREE.Scene()
+  private camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 120)
+  private post: Post
+  private world: World
+  private board: Board
+  private pivot = new THREE.Group()
+  private sparks = new Particles(260, true, 9, 1.5)
+  private dust = new Particles(120, false, -0.3, 2.5)
+  private controls: Controls
+  private sim: Sim
+  private mode: Mode = 'menu'
+  private showSlot: Slot | null = null
+  private raf = 0
+  /** The last frame's time, or -1 before the first. */
+  private last = -1
+  private clock = 0
+  private time = SESSION_SECONDS
+  private ended = false
+  private wheel = 0
+  private shake = 0
+  private camPos = new THREE.Vector3(SHOW.x, 9, SHOW.z + 5)
+  private camAim = new THREE.Vector3(SHOW.x, 0, SHOW.z)
+  private focus = new THREE.Vector3()
+  private wantPos = new THREE.Vector3()
+  private wantAim = new THREE.Vector3()
+  private cssW = 1
+  private cssH = 1
+  private scale = 1
+  private maxDpr = 1
+  private frameMs = 16.7
+  private sinceTune = 0
+  private steady = 0
+  private low = false
+  private still: boolean
+  private fixed = false
+  private hud: Hud = { score: 0, time: SESSION_SECONDS, combo: '', comboPts: 0, mult: 0, meter: -1, overtime: false }
+  private comboSeen = -1
+  private resizeObs: ResizeObserver
+  private onVis = () => {
+    if (document.hidden && this.mode === 'play') this.pauseRequested?.()
+  }
+  /** Set by the shell: called when the tab is hidden mid-session. */
+  pauseRequested: (() => void) | null = null
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    touch: HTMLElement,
+    ui: ControlsUi,
+    fonts: Fonts,
+    equipped: Record<Slot, string>,
+    private events: GameEvents,
+  ) {
+    this.still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' })
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
+    this.renderer.toneMapping = THREE.NoToneMapping
+    // Count the whole frame (shadows, scene, post), not just its last pass: `frame` resets the tally.
+    this.renderer.info.autoReset = false
+    this.post = new Post(this.renderer)
+    this.world = buildWorld(this.scene, this.renderer, fonts)
+
+    this.board = new Board(1, 0.29, 1, fonts)
+    this.board.equip(equipped)
+    const inner = new THREE.Group()
+    inner.rotation.y = Math.PI / 2
+    inner.position.y = -0.11
+    inner.add(this.board.root)
+    this.pivot.rotation.order = 'YXZ'
+    this.pivot.add(inner)
+    this.scene.add(this.pivot, this.sparks.points, this.dust.points)
+
+    this.sim = new Sim(statsFor(equipped))
+    this.controls = new Controls(touch, ui)
+
+    this.maxDpr = Math.min(window.devicePixelRatio || 1, 2)
+    // ?hq holds full quality whatever the frame rate (for screenshots).
+    this.fixed = new URLSearchParams(location.search).has('hq')
+    if (this.fixed) (window as unknown as { sk8: Game }).sk8 = this
+    this.resizeObs = new ResizeObserver(() => this.resize())
+    this.resizeObs.observe(canvas)
+    this.resize()
+    document.addEventListener('visibilitychange', this.onVis)
+    // Compile every shader before the first frame is asked for, so the first push isn't a hitch.
+    this.renderer.compile(this.scene, this.camera)
+    this.raf = requestAnimationFrame(this.frame)
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.raf)
+    this.resizeObs.disconnect()
+    document.removeEventListener('visibilitychange', this.onVis)
+    this.controls.dispose()
+    this.audio.dispose()
+    this.post.dispose()
+    this.scene.traverse((o) => {
+      if (o instanceof THREE.Mesh || o instanceof THREE.Points) {
+        o.geometry.dispose()
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+          for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose()
+          m.dispose()
+        }
+      }
+    })
+    this.scene.environment?.dispose()
+    this.renderer.dispose()
+  }
+
+  /** What the last frame cost, and what is held on the GPU. `pnpm capture` reads this and fails on a ceiling passed. */
+  counters() {
+    const { render, memory } = this.renderer.info
+    return { calls: render.calls, triangles: render.triangles, points: render.points, geometries: memory.geometries, textures: memory.textures }
+  }
+
+  /** Where the board is and what it has scored, for a script driving a session. */
+  state() {
+    const { x, z, y, mode, speed, score } = this.sim
+    return { x, z, y, mode, speed, score }
+  }
+
+  // ---- what the shell asks for ----
+
+  equip(equipped: Record<Slot, string>) {
+    this.board.equip(equipped)
+    this.sim.stats = statsFor(equipped)
+  }
+
+  /** Start a fresh session. */
+  startSession() {
+    this.sim.reset()
+    this.time = SESSION_SECONDS
+    this.ended = false
+    this.comboSeen = -1
+    this.controls.clear()
+    this.setMode('play')
+  }
+
+  /** Back to the title (or into the shop) after a session's results. */
+  leaveSession() {
+    this.ended = false
+  }
+
+  setMode(mode: Mode, slot: Slot | null = null) {
+    this.mode = mode
+    this.showSlot = slot
+    this.controls.enabled = mode === 'play'
+    if (mode !== 'play') this.controls.clear()
+    this.audio.play(mode === 'play')
+    if (mode !== 'play') {
+      this.audio.roll(0, false, false)
+      this.audio.grind(false)
+    }
+  }
+
+  private resize() {
+    const b = this.canvas.getBoundingClientRect()
+    this.cssW = Math.max(1, b.width)
+    this.cssH = Math.max(1, b.height)
+    const dpr = this.maxDpr * this.scale
+    const w = Math.round(this.cssW * dpr)
+    const h = Math.round(this.cssH * dpr)
+    this.renderer.setPixelRatio(1)
+    this.renderer.setSize(w, h, false)
+    this.post.setSize(w, h)
+    this.camera.aspect = w / h
+    this.camera.updateProjectionMatrix()
+  }
+
+  // ---- a frame ----
+
+  private frame = (now: number) => {
+    this.raf = requestAnimationFrame(this.frame)
+    // The first frame has no frame before it. Its time is not compared with a clock read while the game was being
+    // built: a frame's time is when the browser began it, which on a slow phone is seconds before all that work was
+    // done, and a step of minus several seconds throws the camera out of the room.
+    const raw = this.last < 0 ? 16.7 : now - this.last
+    this.last = now
+    // Never zero or less, whatever a browser hands over: the physics divides by it.
+    const dt = Math.min(0.05, Math.max(0.001, raw / 1000))
+    this.clock += dt
+    this.renderer.info.reset()
+    if (this.mode === 'play') this.play(dt)
+    else this.controls.read()
+    this.pose(dt)
+    this.aim(dt)
+    const pxPerUnit = this.renderer.domElement.height / (2 * this.camPos.distanceTo(this.camAim) * TAN)
+    this.sparks.update(dt, pxPerUnit)
+    this.dust.update(dt, pxPerUnit, 2.2)
+    this.world.update(this.focus, this.clock, pxPerUnit)
+    this.post.punch = Math.max(0, this.post.punch - dt * 2.5)
+    this.post.render(this.scene, this.camera, this.clock)
+    if (raw < 200 && !this.fixed) this.tune(raw, dt)
+  }
+
+  private play(dt: number) {
+    const sim = this.sim
+    const inp = this.controls.read()
+    sim.step(dt / 2, inp)
+    sim.step(dt / 2, { ...inp, flick: null, release: false })
+
+    for (const e of sim.events) {
+      switch (e.t) {
+        case 'pop':
+          this.audio.pop()
+          this.puff(3, 0.5)
+          break
+        case 'land':
+          this.audio.land(e.hard)
+          this.puff(e.sketchy ? 12 : 7, 0.6 + e.hard * 0.08)
+          this.shake = Math.max(this.shake, Math.min(0.1, e.hard * 0.012))
+          this.buzz(8)
+          break
+        case 'bail':
+          this.audio.bail()
+          this.audio.grind(false)
+          this.shake = 0.22
+          this.post.punch = 1
+          this.buzz(70)
+          this.events.bail(e.lost)
+          break
+        case 'trick':
+          this.audio.tick(sim.combo.length - 1)
+          this.events.trick(e.name, e.pts)
+          break
+        case 'bank':
+          this.audio.bank(e.mult)
+          this.events.bank(e.pts, e.mult)
+          break
+        case 'grind':
+          this.audio.grind(e.on)
+          if (e.on) this.buzz(12)
+          break
+        case 'bonk':
+          if (e.speed > 1.5) this.audio.bonk()
+          break
+      }
+    }
+    sim.events.length = 0
+
+    if (sim.mode === 'grind') {
+      for (let i = 0; i < 3; i++) {
+        const a = Math.random() * 6.283
+        const v = 0.6 + Math.random() * 1.8
+        const hot = Math.random()
+        this.sparks.emit(sim.x, sim.y + 0.03, sim.z, Math.cos(a) * v - sim.vx * 0.2, 1 + Math.random() * 2.4, Math.sin(a) * v - sim.vz * 0.2, 0.25 + Math.random() * 0.35, 0.035 + Math.random() * 0.03, 3, 1.2 + hot * 1.4, 0.2 + hot * 0.5)
+      }
+    }
+    this.audio.roll(sim.speed, onRug(sim.x, sim.z), sim.mode === 'ride')
+
+    // The clock: when it runs out you still get to land what you're on.
+    this.time -= dt
+    if (this.time <= 0 && !this.ended) {
+      if (!sim.combo.length || (sim.mode === 'ride' && !sim.manual)) {
+        sim.settle()
+        for (const e of sim.events) if (e.t === 'bank') this.events.bank(e.pts, e.mult)
+        sim.events.length = 0
+        this.ended = true
+        this.audio.bell()
+        this.setMode('menu')
+        this.events.sessionEnd({ score: sim.score, bestCombo: sim.bestCombo, tricks: sim.tricksLanded })
+      }
+    }
+
+    const h = this.hud
+    h.score = sim.score
+    h.time = Math.max(0, this.time)
+    h.overtime = this.time <= 0
+    h.mult = sim.combo.length
+    if (sim.combo.length !== this.comboSeen) {
+      this.comboSeen = sim.combo.length
+      h.combo = sim.combo.map((c) => c.name).join(' + ')
+    }
+    let pts = 0
+    for (const c of sim.combo) pts += Math.round(c.pts)
+    h.comboPts = pts
+    h.meter = sim.manual ? sim.manualT / sim.manualLimit : -1
+    this.events.hud(h)
+  }
+
+  private puff(n: number, power: number) {
+    const sim = this.sim
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.283
+      const v = (0.3 + Math.random() * 0.9) * power
+      const c = 0.75 + Math.random() * 0.2
+      this.dust.emit(sim.x + Math.cos(a) * 0.15, sim.y + 0.04, sim.z + Math.sin(a) * 0.15, Math.cos(a) * v, 0.2 + Math.random() * 0.3, Math.sin(a) * v, 0.45 + Math.random() * 0.35, 0.1 + Math.random() * 0.1, c, c * 0.93, c * 0.8, 0.22)
+    }
+  }
+
+  private buzz(ms: number) {
+    try {
+      navigator.vibrate?.(ms)
+    } catch {
+      // Not every phone buzzes.
+    }
+  }
+
+  /** Put the board where the physics says it is (or on show, in the menus). */
+  private pose(dt: number) {
+    const sim = this.sim
+    const p = this.pivot
+    if (this.mode === 'shop' || (this.mode === 'menu' && !this.ended)) {
+      // On display: turning slowly, showing whichever side the shop is selling.
+      const t = this.still ? 0.6 : this.clock
+      const lift = this.mode === 'shop' ? 0.55 : 0.11
+      const roll = this.showSlot === 'deck' ? Math.PI + Math.sin(t * 0.9) * 0.25 : this.showSlot === 'grip' ? Math.sin(t * 0.9) * 0.3 : this.showSlot ? 2.2 + Math.sin(t * 0.9) * 0.3 : 0
+      p.position.set(SHOW.x, lift + (this.mode === 'shop' && !this.still ? Math.sin(t * 1.7) * 0.03 : 0), SHOW.z)
+      p.rotation.set(this.mode === 'shop' ? 0.15 : 0, this.mode === 'shop' ? t * 0.7 : 0.5, roll)
+      if (this.mode === 'shop' && !this.still) this.wheel += dt * 14
+      this.board.spin(this.wheel)
+      return
+    }
+    const lead = sim.lead
+    let pitch = sim.pitch + sim.wrapA + sim.tumble.z
+    let lift = 0
+    if (sim.mode === 'air') pitch += lead * 0.42 * Math.max(0, 1 - sim.airT / 0.24) * (sim.vy > -1 ? 1 : 0)
+    if (sim.manual) {
+      const wob = Math.pow(sim.manualT / sim.manualLimit, 2)
+      pitch += lead * 0.3 + Math.sin(this.clock * 17) * 0.09 * wob
+      lift = 0.07
+    }
+    if (sim.mode === 'grind') {
+      pitch += sim.grindTilt
+      lift = Math.abs(sim.grindTilt) * 0.2 - 0.03
+    }
+    p.position.set(sim.x, sim.y + 0.11 + lift, sim.z)
+    p.rotation.set(pitch, -(sim.heading + sim.shuvA + sim.tumble.y), -(sim.roll + sim.lean) + sim.flipA + sim.tumble.x)
+    if (sim.mode === 'ride') this.wheel += (sim.s / 0.045) * dt
+    else if (sim.mode === 'air') this.wheel += sim.lead * (sim.speed / 0.045) * dt * 0.6
+    this.board.spin(this.wheel)
+  }
+
+  /** Move the camera. In play it hangs over the board looking almost straight down; in the menus it comes in close. */
+  private aim(dt: number) {
+    const sim = this.sim
+    const aspect = this.cssW / this.cssH
+    if (this.mode === 'play' || this.mode === 'paused' || this.ended) {
+      const sp = sim.speed
+      const vx = sim.mode === 'ride' ? Math.sin(sim.heading) * sim.s : sim.vx
+      const vz = sim.mode === 'ride' ? -Math.cos(sim.heading) * sim.s : sim.vz
+      // Wide enough to see what's coming, on a phone held upright or a monitor.
+      const wide = 5.3 + sp * 0.2 + sim.y * 0.5
+      const dist = Math.max(wide / (2 * TAN * aspect), (wide * 1.7) / (2 * TAN))
+      const mx = ROOM.x + 0.6 - (dist * TAN * aspect) * 0.8
+      const mz = ROOM.z + 0.6 - dist * TAN * 0.8
+      const ax = THREE.MathUtils.clamp(sim.x + vx * 0.34, -Math.max(0, mx), Math.max(0, mx))
+      const az = THREE.MathUtils.clamp(sim.z + vz * 0.34 - 0.5, -Math.max(0, mz), Math.max(0, mz))
+      this.wantAim.set(ax, sim.y * 0.5, az)
+      this.wantPos.set(ax, dist * Math.cos(TILT), az + dist * Math.sin(TILT))
+    } else {
+      const shop = this.mode === 'shop'
+      const dist = (shop ? 1.5 : 1.75) / (2 * TAN * Math.min(aspect, 1.3))
+      const orbit = this.still ? 0.4 : Math.sin(this.clock * 0.11) * 0.7
+      const el = shop ? 1.0 : 0.62
+      this.wantAim.set(SHOW.x, shop ? 0.5 : 0.1, SHOW.z)
+      this.wantPos.set(SHOW.x + Math.sin(orbit) * Math.cos(el) * dist, this.wantAim.y + Math.sin(el) * dist, SHOW.z + Math.cos(orbit) * Math.cos(el) * dist)
+    }
+    const k = this.mode === 'play' ? 1 - Math.exp(-7 * dt) : 1 - Math.exp(-2.6 * dt)
+    this.camPos.lerp(this.wantPos, k)
+    this.camAim.lerp(this.wantAim, k)
+    this.camera.position.copy(this.camPos)
+    this.camera.lookAt(this.camAim)
+    if (this.mode === 'shop' || (this.mode === 'menu' && !this.ended)) {
+      // The menus fill the bottom of the screen: lift the board into the top of it.
+      this.camera.translateY(-this.camPos.distanceTo(this.camAim) * TAN * (this.mode === 'shop' ? 0.46 : 0.12))
+    }
+    if (this.shake > 0.001 && !this.still) {
+      this.camera.position.x += (Math.random() - 0.5) * this.shake
+      this.camera.position.z += (Math.random() - 0.5) * this.shake
+      this.shake *= Math.exp(-9 * dt)
+    }
+    this.focus.copy(this.camAim)
+  }
+
+  /** Keep the frame rate: trade resolution first, then bloom and shadow detail. */
+  private tune(ms: number, dt: number) {
+    this.frameMs += (ms - this.frameMs) * 0.06
+    this.sinceTune += dt
+    if (this.sinceTune < 1.2) return
+    this.sinceTune = 0
+    if (this.frameMs > 20.5) {
+      this.steady = 0
+      if (this.scale > 0.56) {
+        this.scale = Math.max(0.55, this.scale - 0.12)
+        this.resize()
+      } else if (!this.low) {
+        this.low = true
+        this.post.bloom = false
+        this.world.setShadowSize(1024)
+      }
+    } else if (this.frameMs < 17.6 && this.scale < 1 && ++this.steady > 6) {
+      this.steady = 0
+      this.scale = Math.min(1, this.scale + 0.06)
+      this.resize()
+    }
+  }
+}

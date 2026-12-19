@@ -1,0 +1,9 @@
+# pnpm settings (pnpm 11 and later no longer read the "pnpm" field in package.json).
+
+# Next pins an older postcss; take the patched release.
+overrides:
+  next>postcss: ^8.5.35
+
+# esbuild comes with tsx (`pnpm sk8`, `pnpm test`); its install script only swaps in a faster launcher, which tsx does not need.
+allowBuilds:
+  esbuild: false

@@ -1,7 +1,8 @@
 // Two thumbs. The left half of the screen is a steering stick that appears
-// wherever the thumb lands; the right half is the trick thumb: down is "hold",
-// a quick swipe is a flick in one of eight directions, up is a release.
-// A keyboard works too (WASD or arrows, space, and IJKL with UONM for flicks).
+// wherever the thumb lands, and a quick swipe of it kicks the board off that
+// way; the right half is the trick thumb: down is "hold", a quick swipe is a
+// flick in one of eight directions, up is a release. A keyboard works too
+// (WASD or arrows, each fresh press a kick; space; and IJKL with UONM for flicks).
 
 import type { Input } from './sim'
 import type { Flick } from './tricks'
@@ -9,6 +10,8 @@ import type { Flick } from './tricks'
 export type ControlsUi = { stick: HTMLElement; knob: HTMLElement; thumb: HTMLElement; arrow: HTMLElement }
 
 const R = 54
+/** A steering thumb that gets from near the middle of the stick to near its edge in this long is a kick. */
+const KICK_MS = 160
 const SECTORS: Flick[] = ['r', 'dr', 'd', 'dl', 'l', 'ul', 'u', 'ur']
 const KEY_FLICKS: Record<string, Flick> = { j: 'l', l: 'r', i: 'u', k: 'd', u: 'ul', o: 'ur', n: 'dl', m: 'dl', ',': 'dr', '.': 'dr' }
 
@@ -19,6 +22,13 @@ export class Controls {
   private hold = false
   private flick: Flick | null = null
   private release = false
+  private kick = false
+  private kx = 0
+  private kz = 0
+  /** The stick's recent reach (0 middle, 1 edge), to tell a swipe from a push, and whether it will kick again. */
+  private reach: { t: number; m: number }[] = []
+  private kickArmed = true
+  private stickDown = 0
   // Which pointer holds each thumb, or null. Not -1: iOS hands out pointer ids
   // anywhere in the 32-bit range, negative ones included.
   private stickId: number | null = null
@@ -59,6 +69,7 @@ export class Controls {
     this.hold = false
     this.flick = null
     this.release = false
+    this.kick = false
     this.stickId = this.trickId = null
     this.keys.clear()
     this.ui.stick.style.opacity = '0'
@@ -78,9 +89,15 @@ export class Controls {
         sz /= l
       }
     }
-    const out = { sx, sz, hold: this.hold, flick: this.flick, release: this.release }
+    // A kick points the way it was swiped, even if the thumb has already lifted.
+    if (this.kick && Math.hypot(sx, sz) < 0.3) {
+      sx = this.kx
+      sz = this.kz
+    }
+    const out = { sx, sz, hold: this.hold, flick: this.flick, release: this.release, kick: this.kick }
     this.flick = null
     this.release = false
+    this.kick = false
     return out
   }
 
@@ -103,6 +120,9 @@ export class Controls {
       this.ox = p.x
       this.oy = p.y
       this.sx = this.sz = 0
+      this.reach = [{ t: e.timeStamp, m: 0 }]
+      this.kickArmed = true
+      this.stickDown = e.timeStamp
       this.drawStick(p.x, p.y)
       this.ui.stick.style.opacity = '1'
     } else if (this.trickId === null) {
@@ -133,6 +153,13 @@ export class Controls {
       }
       this.sx = dx / R
       this.sz = dy / R
+      // Out from the middle to the edge in a flash is a kick; back near the middle, the next one can be.
+      const m = Math.hypot(this.sx, this.sz)
+      const now = e.timeStamp
+      this.reach.push({ t: now, m })
+      while (this.reach.length > 2 && now - this.reach[0].t > KICK_MS) this.reach.shift()
+      if (this.kickArmed && m > 0.85 && Math.min(...this.reach.map((r) => r.m)) < 0.35) this.fireKick(this.sx, this.sz)
+      else if (m < 0.3) this.kickArmed = true
       this.drawStick(p.x, p.y)
     } else if (e.pointerId === this.trickId) {
       const now = e.timeStamp
@@ -156,6 +183,9 @@ export class Controls {
 
   private up(e: PointerEvent, clean: boolean) {
     if (e.pointerId === this.stickId) {
+      // A short quick swipe that lifted before it reached the stick's edge is a kick too.
+      const m = Math.hypot(this.sx, this.sz)
+      if (clean && this.enabled && this.kickArmed && m > 0.4 && e.timeStamp - this.stickDown < 260) this.fireKick(this.sx, this.sz)
       this.stickId = null
       this.sx = this.sz = 0
       this.ui.stick.style.opacity = '0'
@@ -170,6 +200,14 @@ export class Controls {
       else if (clean && this.enabled) this.release = true
       this.ui.thumb.style.opacity = '0'
     }
+  }
+
+  private fireKick(x: number, z: number) {
+    const l = Math.hypot(x, z) || 1
+    this.kick = true
+    this.kx = x / l
+    this.kz = z / l
+    this.kickArmed = false
   }
 
   private fire(f: Flick, angle: number) {
@@ -207,6 +245,11 @@ export class Controls {
       e.preventDefault()
       if (down) this.keys.add(k)
       else this.keys.delete(k)
+      // Each fresh press kicks the way the keys now point.
+      if (down && !e.repeat) {
+        const ks = this.keys
+        this.fireKick((ks.has('d') || ks.has('arrowright') ? 1 : 0) - (ks.has('a') || ks.has('arrowleft') ? 1 : 0), (ks.has('s') || ks.has('arrowdown') ? 1 : 0) - (ks.has('w') || ks.has('arrowup') ? 1 : 0))
+      }
     }
   }
 }

@@ -30,7 +30,7 @@ const MIN_CONTRAST = 16
 
 /**
  * The most a frame of Fingerflip may cost. Draw calls are what a phone's CPU pays for, so their ceiling is about a
- * quarter above the played session (191; the grind, with more of the room in view, is 213; each run prints the numbers). A new
+ * tenth above the dearest shot today (the grind, at 219 with the fingers; each run prints the numbers). A new
  * obstacle that passes it wants merging into a mesh that is already there, or the ceiling raising on purpose. The
  * rest have more room: they are here to catch a leak or a runaway loop, not a new book on the floor.
  */

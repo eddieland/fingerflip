@@ -6,11 +6,12 @@ import * as THREE from 'three'
 import { Audio } from './audio'
 import { Board } from './board'
 import { Controls, type ControlsUi } from './controls'
+import { Fingers, type Tip } from './fingers'
 import { Particles, Sparks } from './fx'
 import { heightAt, onRug, ROOM, SHOW, START } from './park'
 import { Post } from './post'
 import { statsFor, type Slot } from './progress'
-import { Sim } from './sim'
+import { BAIL, Sim, TUMBLE, wrap } from './sim'
 import type { Fonts } from './textures'
 import { buildWorld, type World } from './world'
 
@@ -61,6 +62,9 @@ export class Game {
   private world: World
   private board: Board
   private pivot = new THREE.Group()
+  private fingers = new Fingers()
+  /** Seconds since the last kick, for the fingers' shove. */
+  private kickT = 1
   private sparks = new Sparks(900, 9)
   private dust = new Particles(120, false, -0.3, 2.5)
   private controls: Controls
@@ -128,7 +132,7 @@ export class Game {
     inner.add(this.board.root)
     this.pivot.rotation.order = 'YXZ'
     this.pivot.add(inner)
-    this.scene.add(this.pivot, this.sparks.mesh, this.dust.points)
+    this.scene.add(this.pivot, this.fingers.root, this.sparks.mesh, this.dust.points)
 
     this.sim = new Sim(statsFor(equipped))
     this.controls = new Controls(touch, ui)
@@ -310,6 +314,11 @@ export class Game {
             this.scraped.length = 0
           }
           break
+        case 'kick':
+          this.audio.kick()
+          this.puff(3, 0.4)
+          this.kickT = 0
+          break
         case 'bonk':
           if (e.speed > 1.5) this.audio.bonk()
           break
@@ -439,6 +448,8 @@ export class Game {
   private pose(dt: number) {
     const sim = this.sim
     const p = this.pivot
+    this.kickT += dt
+    this.fingers.root.visible = !(this.mode === 'shop' || (this.mode === 'menu' && !this.ended))
     if (this.mode === 'shop' || (this.mode === 'menu' && !this.ended)) {
       // On display: turning slowly, showing whichever side the shop is selling.
       const t = this.still ? 0.6 : this.clock
@@ -463,11 +474,65 @@ export class Game {
       pitch += sim.grindTilt
       lift = Math.abs(sim.grindTilt) * 0.2 - 0.03
     }
+    // After a bail the hand rights the board, lifts it and puts it back down.
+    let tx = sim.tumble.x
+    let ty = sim.tumble.y
+    let tz = sim.tumble.z
+    if (sim.mode === 'bail' && sim.bailT > TUMBLE) {
+      const k = THREE.MathUtils.smoothstep(sim.bailT, TUMBLE, BAIL)
+      tx = wrap(tx) * (1 - k)
+      ty = wrap(ty) * (1 - k)
+      tz = wrap(tz) * (1 - k)
+      pitch = sim.pitch + tz
+      lift = Math.sin(Math.min(1, (sim.bailT - TUMBLE) / (BAIL - TUMBLE)) * Math.PI) * 0.35
+    }
     p.position.set(sim.x, sim.y + 0.11 + lift, sim.z)
-    p.rotation.set(pitch, -(sim.heading + sim.shuvA + sim.tumble.y), -(sim.roll + sim.lean) + sim.flipA + sim.tumble.x)
+    p.rotation.set(pitch, -(sim.heading + sim.shuvA + ty), -(sim.roll + sim.lean) + sim.flipA + tx)
+    this.fingers.pose(sim.x, p.position.y, sim.z, sim.heading, sim.pitch, -(sim.roll + sim.lean), this.fingerTips(), dt, sim.mode === 'bail' ? 12 : 28)
     if (sim.mode === 'ride') this.wheel += (sim.s / 0.045) * dt
     else if (sim.mode === 'air') this.wheel += sim.lead * (sim.speed / 0.045) * dt * 0.6
     this.board.spin(this.wheel)
+  }
+
+  /**
+   * Where the fingertips want to be, index finger first: resting on the grip, shoving it off, snapping the tail and
+   * sliding up the board on an ollie, flicking it out from under them in a flip, whisked away from a bail and back
+   * down to pick the board up.
+   */
+  private fingerTips(): [Tip, Tip] {
+    const sim = this.sim
+    const lead = sim.lead
+    const index: Tip = { a: 0.2, c: 0.02, h: 0 }
+    const middle: Tip = { a: -0.3, c: 0.04, h: 0 }
+    // The finger on the end that trails pops; the other one leads.
+    const [back, front] = lead > 0 ? [middle, index] : [index, middle]
+    if (sim.mode === 'bail') {
+      if (sim.bailT < TUMBLE) for (const f of [index, middle]) Object.assign(f, { h: 0.75, c: 0.35 })
+    } else if (sim.mode === 'air') {
+      if (sim.airT < 0.1) {
+        Object.assign(back, { a: -lead * 0.44, h: -0.01 })
+        Object.assign(front, { a: lead * 0.34 })
+      } else if (sim.trick) {
+        // Off the toe edge for a kickflip, the heel edge for a heelflip; a shove-it sweeps the tail round.
+        const t = sim.trick
+        if (t.flip) Object.assign(front, { c: t.flip > 0 ? -0.32 : 0.32, h: 0.22 })
+        else front.h = 0.2
+        back.h = 0.16
+        if (t.shuv) back.c = Math.sign(t.shuv) * 0.25
+      } else {
+        index.h = middle.h = 0.07
+      }
+    } else if (sim.manual) {
+      Object.assign(back, { a: -lead * 0.42, h: -0.005 })
+      front.h = 0.14
+    } else if (this.kickT < 0.2) {
+      // The board shoots off from under the fingers.
+      const k = 1 - this.kickT / 0.2
+      index.a -= lead * 0.16 * k
+      middle.a -= lead * 0.16 * k
+      index.h = middle.h = -0.004
+    }
+    return [index, middle]
   }
 
   /** Move the camera. In play it hangs over the board looking almost straight down; in the menus it comes in close. */

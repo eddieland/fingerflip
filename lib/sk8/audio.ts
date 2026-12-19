@@ -238,6 +238,12 @@ export class Audio {
     this.burst(2600, 2, 0.04, 0.3 * v, 'bandpass', 0.012)
   }
 
+  /** A fingertip flicking the board off: a soft skin-on-grip brush and a little wooden knock. */
+  kick() {
+    this.burst(3200, 0.9, 0.05, 0.35, 'highpass')
+    this.tone(320, 160, 0.05, 0.35, 'triangle')
+  }
+
   bonk() {
     this.tone(180, 90, 0.07, 0.5, 'triangle')
     this.burst(700, 1, 0.06, 0.4, 'lowpass')

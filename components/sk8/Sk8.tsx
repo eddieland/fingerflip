@@ -376,7 +376,7 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
           <>
             <div className="sk8-hint left-[8%]">
               STEER
-              <small>drag</small>
+              <small>drag · swipe to kick</small>
             </div>
             <div className="sk8-hint right-[8%]">
               TRICKS
@@ -580,7 +580,7 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
             <div className="mt-3 grid grid-cols-2 gap-3 text-[15px] leading-tight">
               <div>
                 <b className="sk8-head block text-[20px] text-sk-blood">Left thumb</b>
-                Drag to steer and push. Pull back to brake. In the air, lean sideways to spin.
+                Drag to steer and push. <b>Swipe</b> to kick it off that way: kicks stack past top speed. Pull back to brake. In the air, lean sideways to spin.
               </div>
               <div>
                 <b className="sk8-head block text-[20px] text-sk-blood">Right thumb</b>

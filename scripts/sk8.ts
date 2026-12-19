@@ -104,6 +104,7 @@ function session(seed: number, totals: Totals): string | null {
       hold,
       flick: rand() < 0.012 ? pick(FLICKS) : null,
       release: wasHold && !hold,
+      kick: rand() < 0.015,
     }
     wasHold = hold
 
@@ -112,7 +113,8 @@ function session(seed: number, totals: Totals): string | null {
     const z0 = sim.z
     const y0 = sim.y
     const speed0 = sim.speed
-    const reach = (sim.speed + 3) * dt
+    // A kick speeds the board up within the step, to at most 1.45 times the wheels' top speed.
+    const reach = ((inp.kick ? Math.max(sim.speed, sim.stats.speed * 1.45) : sim.speed) + 3) * dt
     sim.step(dt, inp)
     t += dt
     totals.steps++

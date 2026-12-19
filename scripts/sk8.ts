@@ -106,6 +106,13 @@ function session(seed: number, totals: Totals): string | null {
       release: wasHold && !hold,
       kick: rand() < 0.015,
     }
+    // One session in five plays the `?hand` pilot's way: fingers carrying the board at the goal, and twisting it.
+    if (seed % 5 === 0) {
+      const v = rand() * 8
+      inp.sx = inp.sz = 0
+      inp.drag = rand() < 0.6 ? { vx: (gx / gl) * v, vz: (gz / gl) * v } : null
+      inp.aim = rand() < 0.4 ? Math.atan2(gx, -gz) + (rand() - 0.5) : null
+    }
     wasHold = hold
 
     const mode0 = sim.mode
@@ -113,8 +120,8 @@ function session(seed: number, totals: Totals): string | null {
     const z0 = sim.z
     const y0 = sim.y
     const speed0 = sim.speed
-    // A kick speeds the board up within the step, to at most 1.45 times the wheels' top speed.
-    const reach = ((inp.kick ? Math.max(sim.speed, sim.stats.speed * 1.45) : sim.speed) + 3) * dt
+    // A kick (or fingers carrying it) speeds the board up within the step, to at most 1.45 times the wheels' top speed.
+    const reach = ((inp.kick || inp.drag ? Math.max(sim.speed, sim.stats.speed * 1.45) : sim.speed) + 3) * dt
     sim.step(dt, inp)
     t += dt
     totals.steps++

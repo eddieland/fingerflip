@@ -34,6 +34,10 @@ export type Input = {
   release: boolean
   /** One-shot: the steering thumb flicked, kicking the board off the way it points (sx, sz). */
   kick?: boolean
+  /** Fingers on the board (`?hand`): carrying it at this velocity across the floor, units a second. */
+  drag?: { vx: number; vz: number } | null
+  /** Fingers on the board: the way they say it points (either end; it turns to the nearer). */
+  aim?: number | null
 }
 
 export type SimEvent =
@@ -297,10 +301,11 @@ export class Sim {
       }
     }
     if (inp.kick && !this.manual) this.kick(inp)
+    const carried = this.carry(dt, inp)
     // Wheels on the floorboards roll a long way; the rug soaks a board up. Faster than the wheels go, a kick wears off.
     const rug = onRug(this.x, this.z) && this.y < 0.01
     const over = Math.max(0, Math.abs(this.s) - st.speed)
-    const drag = ((steering && !this.manual ? 0.3 : this.manual ? 1.2 : rug ? COAST_RUG : COAST) + over * OVER) * dt
+    const drag = carried ? 0 : ((steering && !this.manual ? 0.3 : this.manual ? 1.2 : rug ? COAST_RUG : COAST) + over * OVER) * dt
     this.s -= Math.sign(this.s) * Math.min(Math.abs(this.s), drag)
     this.lean += ((turned / dt) * 0.045 * (this.s >= 0 ? 1 : -1) - this.lean) * Math.min(1, 12 * dt)
 
@@ -491,6 +496,34 @@ export class Sim {
     }
     this.heading = wrap(this.heading + clamp(delta, -0.5, 0.5))
     this.s = dir * Math.min(top, Math.abs(this.s) + boost * Math.max(0.3, Math.cos(delta)))
+  }
+
+  /**
+   * Fingers on the board (`?hand`). Two of them turn it to point the way they do. Moving ones carry it: it rolls at
+   * the speed they move along it, and turns to run the way they go (unless two fingers are pointing it). True if it
+   * is being carried, so it does not slow by itself.
+   */
+  private carry(dt: number, inp: Input): boolean {
+    const st = this.stats
+    const toward = (want: number, rate: number) => {
+      // Not while it is being worked free of a gap it is stuck across, as with the thumb; and against a wall, no faster
+      // than the wall can push the swinging end back out.
+      if (this.wedged > 0) return
+      if (this.wallT < 0.1) rate = Math.min(rate, st.turn * 0.5)
+      const d0 = wrap(want - this.heading)
+      const d1 = wrap(want - this.heading - Math.PI)
+      const d = Math.abs(d0) <= Math.abs(d1) ? d0 : d1
+      this.heading = wrap(this.heading + clamp(d, -rate * dt, rate * dt))
+    }
+    if (inp.aim != null) toward(inp.aim, st.turn * 1.6)
+    const g = inp.drag
+    if (!g) return false
+    const sp = Math.hypot(g.vx, g.vz)
+    if (inp.aim == null && sp > 0.6) toward(Math.atan2(g.vx, -g.vz), st.turn * 2.4)
+    const along = g.vx * Math.sin(this.heading) - g.vz * Math.cos(this.heading)
+    const top = st.speed * KICK_TOP
+    this.s += (clamp(along, -top, top) - this.s) * Math.min(1, 16 * dt)
+    return true
   }
 
   private startManual() {

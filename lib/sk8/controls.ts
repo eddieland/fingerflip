@@ -4,6 +4,7 @@
 // flick in one of eight directions, up is a release. A keyboard works too
 // (WASD or arrows, each fresh press a kick; space; and IJKL with UONM for flicks).
 
+import type { Hand } from './hand'
 import type { Input } from './sim'
 import type { Flick } from './tricks'
 
@@ -42,9 +43,11 @@ export class Controls {
   private keys = new Set<string>()
   private off: (() => void)[] = []
 
+  /** With a `hand` (the `?hand` pilot), every finger goes to it instead of to the two thumbs; the keyboard still works. */
   constructor(
     private el: HTMLElement,
     private ui: ControlsUi,
+    private hand: Hand | null = null,
   ) {
     const on = <K extends keyof HTMLElementEventMap>(target: HTMLElement | Window, type: K | 'keydown' | 'keyup' | 'blur', fn: (e: never) => void, opts?: AddEventListenerOptions) => {
       target.addEventListener(type, fn as EventListener, opts)
@@ -72,6 +75,7 @@ export class Controls {
     this.kick = false
     this.stickId = this.trickId = null
     this.keys.clear()
+    this.hand?.clear()
     this.ui.stick.style.opacity = '0'
     this.ui.thumb.style.opacity = '0'
   }
@@ -110,6 +114,15 @@ export class Controls {
     if (!this.enabled) return
     e.preventDefault()
     const p = this.local(e)
+    if (this.hand) {
+      if (!this.hand.down(e.pointerId, p.x, p.y, e.timeStamp)) return
+      try {
+        this.el.setPointerCapture(e.pointerId)
+      } catch {
+        // A pointer that is already gone.
+      }
+      return
+    }
     try {
       this.el.setPointerCapture(e.pointerId)
     } catch {
@@ -140,6 +153,10 @@ export class Controls {
   private move(e: PointerEvent) {
     if (!this.enabled) return
     const p = this.local(e)
+    if (this.hand) {
+      this.hand.move(e.pointerId, p.x, p.y, e.timeStamp)
+      return
+    }
     if (e.pointerId === this.stickId) {
       let dx = p.x - this.ox
       let dy = p.y - this.oy
@@ -182,6 +199,12 @@ export class Controls {
   }
 
   private up(e: PointerEvent, clean: boolean) {
+    if (this.hand) {
+      // A cancelled touch (the system took it) lets go without popping anything.
+      if (clean) this.hand.up(e.pointerId, e.timeStamp)
+      else this.hand.clear()
+      return
+    }
     if (e.pointerId === this.stickId) {
       // A short quick swipe that lifted before it reached the stick's edge is a kick too.
       const m = Math.hypot(this.sx, this.sz)

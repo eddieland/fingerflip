@@ -7,6 +7,7 @@ import { Audio } from './audio'
 import { Board } from './board'
 import { Controls, type ControlsUi } from './controls'
 import { Fingers, type Tip } from './fingers'
+import { Hand, type Project } from './hand'
 import { Particles, Sparks } from './fx'
 import { heightAt, onRug, ROOM, SHOW, START } from './park'
 import { Post } from './post'
@@ -63,6 +64,11 @@ export class Game {
   private board: Board
   private pivot = new THREE.Group()
   private fingers = new Fingers()
+  /** The `?hand` pilot: fingers on the board itself instead of two thumbs, with the camera in close. */
+  private hand: Hand | null
+  private ray = new THREE.Raycaster()
+  private floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+  private hit = new THREE.Vector3()
   /** Seconds since the last kick, for the fingers' shove. */
   private kickT = 1
   private sparks = new Sparks(900, 9)
@@ -135,7 +141,8 @@ export class Game {
     this.scene.add(this.pivot, this.fingers.root, this.sparks.mesh, this.dust.points)
 
     this.sim = new Sim(statsFor(equipped))
-    this.controls = new Controls(touch, ui)
+    this.hand = new URLSearchParams(location.search).has('hand') ? new Hand() : null
+    this.controls = new Controls(touch, ui, this.hand)
 
     this.maxDpr = Math.min(window.devicePixelRatio || 1, 2)
     // ?hq holds full quality whatever the frame rate (for screenshots).
@@ -177,6 +184,20 @@ export class Game {
   counters() {
     const { render, memory } = this.renderer.info
     return { calls: render.calls, triangles: render.triangles, points: render.points, geometries: memory.geometries, textures: memory.textures }
+  }
+
+  /** A point on the screen (CSS pixels on the canvas) to where it is on the floor, at the height of the board's grip. */
+  private project: Project = (px, py) => {
+    const sim = this.sim
+    this.ray.setFromCamera(new THREE.Vector2((px / this.cssW) * 2 - 1, 1 - (py / this.cssH) * 2), this.camera)
+    this.floor.constant = -(sim.y + 0.15)
+    return this.ray.ray.intersectPlane(this.floor, this.hit) ? { x: this.hit.x, z: this.hit.z } : { x: sim.x, z: sim.z }
+  }
+
+  /** Where the board's middle is on the screen, in CSS pixels on the canvas, for a script that puts fingers on it. */
+  boardOnScreen() {
+    const v = new THREE.Vector3(this.sim.x, this.sim.y + 0.15, this.sim.z).project(this.camera)
+    return { x: ((v.x + 1) / 2) * this.cssW, y: ((1 - v.y) / 2) * this.cssH }
   }
 
   /** Where the board is and what it has scored, for a script driving a session. */
@@ -267,7 +288,10 @@ export class Game {
 
   private play(dt: number) {
     const sim = this.sim
-    const inp = this.controls.read()
+    const keys = this.controls.read()
+    // The keyboard still drives the board in the `?hand` pilot, when it is being used.
+    const typed = keys.sx || keys.sz || keys.hold || keys.flick || keys.release || keys.kick
+    const inp = this.hand && !typed ? this.hand.read(this.project, { x: sim.x, z: sim.z, heading: sim.heading, mode: sim.mode }) : keys
     sim.step(dt / 2, inp)
     sim.step(dt / 2, { ...inp, flick: null, release: false })
 
@@ -449,7 +473,8 @@ export class Game {
     const sim = this.sim
     const p = this.pivot
     this.kickT += dt
-    this.fingers.root.visible = !(this.mode === 'shop' || (this.mode === 'menu' && !this.ended))
+    // In the `?hand` pilot the player's own fingers are on the board.
+    this.fingers.root.visible = !this.hand && !(this.mode === 'shop' || (this.mode === 'menu' && !this.ended))
     if (this.mode === 'shop' || (this.mode === 'menu' && !this.ended)) {
       // On display: turning slowly, showing whichever side the shop is selling.
       const t = this.still ? 0.6 : this.clock
@@ -543,13 +568,14 @@ export class Game {
       const sp = sim.speed
       const vx = sim.mode === 'ride' ? Math.sin(sim.heading) * sim.s : sim.vx
       const vz = sim.mode === 'ride' ? -Math.cos(sim.heading) * sim.s : sim.vz
-      // Wide enough to see what's coming, on a phone held upright or a monitor.
-      const wide = 5.3 + sp * 0.2 + sim.y * 0.5
+      // Wide enough to see what's coming, on a phone held upright or a monitor; in close for fingers on the board.
+      const wide = this.hand ? 2.9 + sp * 0.12 + sim.y * 0.4 : 5.3 + sp * 0.2 + sim.y * 0.5
+      const ahead = this.hand ? 0.12 : 0.34
       const dist = Math.max(wide / (2 * TAN * aspect), (wide * 1.7) / (2 * TAN))
       const mx = ROOM.x + 0.6 - (dist * TAN * aspect) * 0.8
       const mz = ROOM.z + 0.6 - dist * TAN * 0.8
-      const ax = THREE.MathUtils.clamp(sim.x + vx * 0.34, -Math.max(0, mx), Math.max(0, mx))
-      const az = THREE.MathUtils.clamp(sim.z + vz * 0.34 - 0.5, -Math.max(0, mz), Math.max(0, mz))
+      const ax = THREE.MathUtils.clamp(sim.x + vx * ahead, -Math.max(0, mx), Math.max(0, mx))
+      const az = THREE.MathUtils.clamp(sim.z + vz * ahead - (this.hand ? 0.15 : 0.5), -Math.max(0, mz), Math.max(0, mz))
       this.wantAim.set(ax, sim.y * 0.5, az)
       this.wantPos.set(ax, dist * Math.cos(TILT), az + dist * Math.sin(TILT))
     } else {
@@ -560,7 +586,10 @@ export class Game {
       this.wantAim.set(SHOW.x, shop ? 0.5 : 0.1, SHOW.z)
       this.wantPos.set(SHOW.x + Math.sin(orbit) * Math.cos(el) * dist, this.wantAim.y + Math.sin(el) * dist, SHOW.z + Math.cos(orbit) * Math.cos(el) * dist)
     }
-    const k = this.mode === 'play' ? 1 - Math.exp(-7 * dt) : 1 - Math.exp(-2.6 * dt)
+    // A finger on a rolling board holds the camera still, so the board moves under it as it would on a table (and a
+    // finger resting on the glass is not carried along the floor by the camera).
+    const held = !!this.hand && this.hand.count > 0 && this.mode === 'play' && sim.mode === 'ride'
+    const k = held ? 0 : this.mode === 'play' ? 1 - Math.exp(-(this.hand ? 4 : 7) * dt) : 1 - Math.exp(-2.6 * dt)
     this.camPos.lerp(this.wantPos, k)
     this.camAim.lerp(this.wantAim, k)
     this.camera.position.copy(this.camPos)

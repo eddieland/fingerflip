@@ -43,7 +43,9 @@ const PHONE: View = { name: "phone", context: { viewport: { width: 390, height: 
 
 type Counters = { calls: number; triangles: number; points: number; geometries: number; textures: number }
 type Sk8State = { x: number; z: number; mode: string; speed: number; score: number; grind: string | null; grindPts: number }
-type Sk8Window = { sk8?: { counters(): Counters; state(): Sk8State; place(x: number, z: number, heading: number): void } }
+type Sk8Window = {
+  sk8?: { counters(): Counters; state(): Sk8State; place(x: number, z: number, heading: number): void; boardOnScreen(): { x: number; y: number } }
+}
 
 type Shot = {
   name: string
@@ -95,6 +97,51 @@ const shots: Shot[] = [
         .catch(() => {
           throw new Error("the HUD never showed the score of 100")
         })
+    },
+  },
+  {
+    // The `?hand` pilot: one finger drags the board and lets go, then two land on it and lift together for an ollie,
+    // banked for 25.
+    name: "hand",
+    path: "/?hq&hand",
+    views: [PHONE],
+    async act(page) {
+      const wait = waiter(page)
+      await page.getByRole("button", { name: "Drop in" }).click()
+      // Fingers are pointer events sent to the layer the touches land on, a step a frame: the software renderer is
+      // too slow for a finger moved in real time to look like anything but a crawl.
+      // (Sent as source: tsx names the functions it compiles with a helper the page does not have.)
+      const fingers = (moves: { id: number; dx: number; dy: number; vx: number }[], frames: number) =>
+        page.evaluate(`new Promise((done) => {
+          const moves = ${JSON.stringify(moves)}
+          const el = document.querySelector("main.sk8 canvas + div")
+          const b = window.sk8.boardOnScreen()
+          const r = el.getBoundingClientRect()
+          const send = (type, id, x, y) =>
+            el.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: r.left + x, clientY: r.top + y, bubbles: true, cancelable: true, pointerType: "touch" }))
+          for (const m of moves) send("pointerdown", m.id, b.x + m.dx, b.y + m.dy)
+          let n = 0
+          const step = () => {
+            n++
+            for (const m of moves) send(n > ${frames} ? "pointerup" : "pointermove", m.id, b.x + m.dx + m.vx * n, b.y + m.dy)
+            if (n > ${frames}) done()
+            else requestAnimationFrame(step)
+          }
+          requestAnimationFrame(step)
+        })`)
+      // One finger pushes the board left (the floor is open that way from the start) and lets go.
+      await fingers([{ id: 21, dx: 0, dy: 0, vx: -110 }], 5)
+      await wait("kicked off by a finger", "window.sk8.state().speed > 1")
+      // Two fingers land on it and lift together.
+      await fingers(
+        [
+          { id: 22, dx: 0, dy: -22, vx: 0 },
+          { id: 23, dx: 0, dy: 22, vx: 0 },
+        ],
+        2,
+      )
+      await wait("an ollie from two fingers", "window.sk8.state().mode === 'air'")
+      await wait("the ollie banked", "window.sk8.state().score === 25")
     },
   },
   {

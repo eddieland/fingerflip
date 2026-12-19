@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- A fingerboard from above, in the title's tape yellow, ink and red. -->
+  <rect width="32" height="32" rx="7" fill="#ffe600"/>
+  <g transform="rotate(38 16 16)">
+    <rect x="12.1" y="3.6" width="10" height="26" rx="5" fill="#e3202a"/>
+    <g fill="#f4efe1" stroke="#0b0b0d" stroke-width="1.2">
+      <rect x="8.6" y="7.6" width="3.8" height="4.4" rx="1.2"/>
+      <rect x="19.6" y="7.6" width="3.8" height="4.4" rx="1.2"/>
+      <rect x="8.6" y="20" width="3.8" height="4.4" rx="1.2"/>
+      <rect x="19.6" y="20" width="3.8" height="4.4" rx="1.2"/>
+    </g>
+    <rect x="11" y="2.4" width="10" height="27.2" rx="5" fill="#0b0b0d"/>
+    <g fill="#f4efe1">
+      <circle cx="14.2" cy="8.4" r=".8"/><circle cx="17.8" cy="8.4" r=".8"/><circle cx="14.2" cy="11.2" r=".8"/><circle cx="17.8" cy="11.2" r=".8"/>
+      <circle cx="14.2" cy="20.8" r=".8"/><circle cx="17.8" cy="20.8" r=".8"/><circle cx="14.2" cy="23.6" r=".8"/><circle cx="17.8" cy="23.6" r=".8"/>
+    </g>
+  </g>
+</svg>

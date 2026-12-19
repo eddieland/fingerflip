@@ -30,6 +30,9 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
   const [slot, setSlot] = useState<Slot>("deck")
   const [back, setBack] = useState<Screen>("title")
   const [hint, setHint] = useState(false)
+  /** The `?hand` pilot: fingers on the board, not two thumbs. Read after the page is up (the server never sees the URL). */
+  const [hand, setHand] = useState(false)
+  useEffect(() => setHand(new URLSearchParams(location.search).has("hand")), [])
   // The title screen keeps the volume sliders behind a speaker button, folded away until it is tapped.
   const [mixer, setMixer] = useState(false)
 
@@ -198,7 +201,8 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
       return
     }
     g.startSession()
-    setHint(saveRef.current.sessions < 2)
+    // The pilot's gestures are new to everyone: say them every session.
+    setHint(saveRef.current.sessions < 2 || hand)
     setScreen("play")
   }
 
@@ -372,7 +376,13 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
           <div ref={comboPts} className="sk8-head sk8-ink text-[30px] leading-none text-sk-tape" />
           <div ref={comboEl} className="mt-1 text-[15px] leading-tight" />
         </div>
-        {hint && playing && (
+        {hint && playing && hand && (
+          <div className="sk8-hint left-1/2 w-[84%] max-w-sm -translate-x-1/2">
+            FINGERS ON THE BOARD
+            <small>drag &amp; let go to kick · two down, lift both to ollie · swipe to flip · touch in the air to grind</small>
+          </div>
+        )}
+        {hint && playing && !hand && (
           <>
             <div className="sk8-hint left-[8%]">
               STEER

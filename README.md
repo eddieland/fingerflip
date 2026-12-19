@@ -1,5 +1,7 @@
 # Fingerflip
 
+[![CI](https://github.com/eddieland/fingerflip/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eddieland/fingerflip/actions/workflows/ci.yml)
+
 A 3D fingerboarding game for phones, live at <https://fingerflip.eddie.land>. You ride a fingerboard round a bedroom
 floor in 2003, seen from almost straight above. Tricks build a combo, a session is two minutes, and every 100 points is
 $1 of allowance for the shop's decks, wheels, trucks and grip. The left half of the screen steers; the right thumb taps
@@ -33,6 +35,7 @@ Keep `pnpm-lock.yaml` in step with `package.json`: CI and Vercel install from th
 | Path | What it holds |
 | :--- | :--- |
 | `app/page.tsx` | The page: fonts, metadata, and the game |
+| `app/icon.svg`, `app/apple-icon.png` | The favicon, and the same mark without rounded corners for iOS |
 | `components/sk8/Sk8.tsx` | The screens round the canvas: title, HUD, pause, results, shop, how to play |
 | `lib/sk8/` | The game: the room, the physics, the tricks, the renderer, the art and the sound |
 | `scripts/sk8.ts` | `pnpm sk8 check` |

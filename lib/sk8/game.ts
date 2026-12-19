@@ -6,8 +6,8 @@ import * as THREE from 'three'
 import { Audio } from './audio'
 import { Board } from './board'
 import { Controls, type ControlsUi } from './controls'
-import { Particles } from './fx'
-import { onRug, ROOM, SHOW, START } from './park'
+import { Particles, Sparks } from './fx'
+import { heightAt, onRug, ROOM, SHOW, START } from './park'
 import { Post } from './post'
 import { statsFor, type Slot } from './progress'
 import { Sim } from './sim'
@@ -25,6 +25,10 @@ export type Hud = {
   mult: number
   /** 0 to 1 while a manual is held (1 is the fall), else -1. */
   meter: number
+  /** The grind being ridden and what it has earned so far, as "50-50 +240", or empty. */
+  grind: string
+  /** In the air over a rail with the trick thumb up: tell them to hold it. */
+  hold: boolean
   overtime: boolean
 }
 
@@ -43,6 +47,10 @@ export type Mode = 'menu' | 'shop' | 'play' | 'paused'
 const FOV = 30
 const TAN = Math.tan((FOV / 2) * (Math.PI / 180))
 const TILT = 0.25
+/** How far above a rail the sparks start: clear of its top in the depth buffer, still under the board. */
+const LIFT = 0.025
+/** The "hold to grind" prompt stops once this many grinds have been locked on to since the page loaded. */
+const HOLD_HINTS = 3
 
 export class Game {
   readonly audio = new Audio()
@@ -53,7 +61,7 @@ export class Game {
   private world: World
   private board: Board
   private pivot = new THREE.Group()
-  private sparks = new Particles(260, true, 9, 1.5)
+  private sparks = new Sparks(900, 9)
   private dust = new Particles(120, false, -0.3, 2.5)
   private controls: Controls
   private sim: Sim
@@ -82,7 +90,10 @@ export class Game {
   private low = false
   private still: boolean
   private fixed = false
-  private hud: Hud = { score: 0, time: SESSION_SECONDS, combo: '', comboPts: 0, mult: 0, meter: -1, overtime: false }
+  private hud: Hud = { score: 0, time: SESSION_SECONDS, combo: '', comboPts: 0, mult: 0, meter: -1, grind: '', hold: false, overtime: false }
+  /** Where each place the board bears on the rail was last frame (for the line it scorches along it), and how many grinds there have been. */
+  private scraped: { x: number; y: number; z: number }[] = []
+  private grinds = 0
   private comboSeen = -1
   private resizeObs: ResizeObserver
   private onVis = () => {
@@ -117,7 +128,7 @@ export class Game {
     inner.add(this.board.root)
     this.pivot.rotation.order = 'YXZ'
     this.pivot.add(inner)
-    this.scene.add(this.pivot, this.sparks.points, this.dust.points)
+    this.scene.add(this.pivot, this.sparks.mesh, this.dust.points)
 
     this.sim = new Sim(statsFor(equipped))
     this.controls = new Controls(touch, ui)
@@ -130,8 +141,11 @@ export class Game {
     this.resizeObs.observe(canvas)
     this.resize()
     document.addEventListener('visibilitychange', this.onVis)
-    // Compile every shader before the first frame is asked for, so the first push isn't a hitch.
+    // Compile every shader before the first frame is asked for, so the first push isn't a hitch (the first grind's
+    // sparks included: hidden things are skipped).
+    this.sparks.mesh.visible = this.dust.points.visible = true
     this.renderer.compile(this.scene, this.camera)
+    this.sparks.mesh.visible = this.dust.points.visible = false
     this.raf = requestAnimationFrame(this.frame)
   }
 
@@ -163,8 +177,13 @@ export class Game {
 
   /** Where the board is and what it has scored, for a script driving a session. */
   state() {
-    const { x, z, y, mode, speed, score } = this.sim
-    return { x, z, y, mode, speed, score }
+    const { x, z, y, mode, speed, score, grindPts } = this.sim
+    return { x, z, y, mode, speed, score, grind: this.sim.grind?.name ?? null, grindPts }
+  }
+
+  /** Stand the board somewhere, still, for a script driving a session to start from. */
+  place(x: number, z: number, heading: number) {
+    Object.assign(this.sim, { x, z, heading, y: heightAt(x, z), s: 0 })
   }
 
   // ---- what the shell asks for ----
@@ -177,6 +196,7 @@ export class Game {
   /** Start a fresh session. */
   startSession() {
     this.sim.reset()
+    this.scraped.length = 0
     this.time = SESSION_SECONDS
     this.ended = false
     this.comboSeen = -1
@@ -233,7 +253,7 @@ export class Game {
     this.pose(dt)
     this.aim(dt)
     const pxPerUnit = this.renderer.domElement.height / (2 * this.camPos.distanceTo(this.camAim) * TAN)
-    this.sparks.update(dt, pxPerUnit)
+    this.sparks.update(dt, pxPerUnit, this.renderer.domElement.width, this.renderer.domElement.height)
     this.dust.update(dt, pxPerUnit, 2.2)
     this.world.update(this.focus, this.clock, pxPerUnit)
     this.post.punch = Math.max(0, this.post.punch - dt * 2.5)
@@ -277,7 +297,18 @@ export class Game {
           break
         case 'grind':
           this.audio.grind(e.on)
-          if (e.on) this.buzz(12)
+          if (e.on) {
+            // Lock on with a bang: a burst off the rail, a kick of the camera and the lens.
+            this.grinds++
+            this.scraped.length = 0
+            this.burst(this.contacts(), 26, 1)
+            this.shake = Math.max(this.shake, 0.06)
+            this.post.punch = Math.max(this.post.punch, 0.35)
+            this.buzz(18)
+          } else {
+            this.burst(this.scraped, 10, 0.7)
+            this.scraped.length = 0
+          }
           break
         case 'bonk':
           if (e.speed > 1.5) this.audio.bonk()
@@ -287,12 +318,8 @@ export class Game {
     sim.events.length = 0
 
     if (sim.mode === 'grind') {
-      for (let i = 0; i < 3; i++) {
-        const a = Math.random() * 6.283
-        const v = 0.6 + Math.random() * 1.8
-        const hot = Math.random()
-        this.sparks.emit(sim.x, sim.y + 0.03, sim.z, Math.cos(a) * v - sim.vx * 0.2, 1 + Math.random() * 2.4, Math.sin(a) * v - sim.vz * 0.2, 0.25 + Math.random() * 0.35, 0.035 + Math.random() * 0.03, 3, 1.2 + hot * 1.4, 0.2 + hot * 0.5)
-      }
+      this.grindSparks(dt)
+      this.audio.scrape(sim.speed)
     }
     this.audio.roll(sim.speed, onRug(sim.x, sim.z), sim.mode === 'ride')
 
@@ -323,7 +350,71 @@ export class Game {
     for (const c of sim.combo) pts += Math.round(c.pts)
     h.comboPts = pts
     h.meter = sim.manual ? sim.manualT / sim.manualLimit : -1
+    h.grind = sim.mode === 'grind' && sim.grind ? `${sim.grind.name} +${sim.grindPts}` : ''
+    h.hold = sim.railNear && this.grinds < HOLD_HINTS
     this.events.hud(h)
+  }
+
+  /** Where the board bears on the rail it is grinding, one point for each of the grind's contacts. */
+  private contacts() {
+    const sim = this.sim
+    const out: { x: number; y: number; z: number }[] = []
+    if (!sim.grind) return out
+    const sp = Math.hypot(sim.vx, sim.vz) || 1
+    const ux = sim.vx / sp
+    const uz = sim.vz / sp
+    const rise = sim.vy / sp
+    for (const at of sim.grind.at) out.push({ x: sim.x + ux * at, y: sim.y + rise * at, z: sim.z + uz * at })
+    return out
+  }
+
+  /**
+   * The sparks off a grind, every frame it lasts: a spray off each place the board bears on the rail, thrown back
+   * and out and falling, more the faster it goes; a white-hot flicker right at the contact; and a glowing line
+   * scorched along the rail behind it that cools as the board moves on.
+   */
+  private grindSparks(dt: number) {
+    const sim = this.sim
+    const at = this.contacts()
+    const sp = Math.hypot(sim.vx, sim.vz) || 1
+    const ux = sim.vx / sp
+    const uz = sim.vz / sp
+    const each = ((200 + 70 * sp) * dt) / at.length
+    for (let i = 0; i < at.length; i++) {
+      const c = at[i]
+      // What they fall to: the floor either side of the rail (a ledge's top hides those that land on it).
+      const floor = Math.min(heightAt(c.x, c.z), heightAt(c.x - uz * 0.5, c.z + ux * 0.5), heightAt(c.x + uz * 0.5, c.z - ux * 0.5))
+      for (let n = Math.floor(each + Math.random()); n > 0; n--) {
+        const back = 0.4 + Math.random() * 2.8
+        const side = (Math.random() - 0.5) * 4
+        const hot = Math.random()
+        this.sparks.emit(c.x, c.y + LIFT, c.z, -ux * back - uz * side, 0.8 + Math.random() * 3, -uz * back + ux * side, 0.2 + Math.random() * 0.4, 0.025 + Math.random() * 0.025, 3.2, 1.8 + hot * 1.0, 0.6 + hot * 0.8, 1, 1, floor)
+      }
+      this.sparks.emit(c.x, c.y + LIFT, c.z, 0, 0, 0, 0.05, 0.1 + Math.random() * 0.08, 4, 2.6, 1.5, 0.5, 0)
+      const last = this.scraped[i]
+      if (last) {
+        const d = Math.hypot(c.x - last.x, c.z - last.z)
+        const m = Math.min(16, Math.floor(d / 0.03))
+        for (let k = 1; k <= m; k++) {
+          const f = k / m
+          this.sparks.emit(last.x + (c.x - last.x) * f, last.y + (c.y - last.y) * f + LIFT, last.z + (c.z - last.z) * f, 0, 0, 0, 0.65 + Math.random() * 0.25, 0.065, 7, 3.4, 1.4, 0.8, 0)
+        }
+      }
+      this.scraped[i] = c
+    }
+  }
+
+  /** Sparks thrown every way at once, off each of these points. */
+  private burst(at: { x: number; y: number; z: number }[], n: number, power: number) {
+    for (const c of at) {
+      const floor = heightAt(c.x, c.z)
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * 6.283
+        const v = (1.2 + Math.random() * 3.6) * power
+        const hot = Math.random()
+        this.sparks.emit(c.x, c.y + LIFT, c.z, Math.cos(a) * v, (1.2 + Math.random() * 3.2) * power, Math.sin(a) * v, 0.25 + Math.random() * 0.35, 0.025 + Math.random() * 0.02, 3.4, 2.2 + hot * 0.8, 0.9 + hot * 0.6, 1, 1, Math.min(floor, c.y))
+      }
+    }
   }
 
   private puff(n: number, power: number) {

@@ -30,7 +30,7 @@ const MIN_CONTRAST = 16
 
 /**
  * The most a frame of Fingerflip may cost. Draw calls are what a phone's CPU pays for, so their ceiling is about a
- * quarter above the dearest shot today (191, the played session; each run prints the numbers). A new
+ * quarter above the played session (191; the grind, with more of the room in view, is 213; each run prints the numbers). A new
  * obstacle that passes it wants merging into a mesh that is already there, or the ceiling raising on purpose. The
  * rest have more room: they are here to catch a leak or a runaway loop, not a new book on the floor.
  */
@@ -42,7 +42,8 @@ const DESKTOP: View = { name: "desktop", context: { viewport: { width: 1440, hei
 const PHONE: View = { name: "phone", context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } }
 
 type Counters = { calls: number; triangles: number; points: number; geometries: number; textures: number }
-type Sk8Window = { sk8?: { counters(): Counters; state(): { mode: string; speed: number; score: number } } }
+type Sk8State = { x: number; z: number; mode: string; speed: number; score: number; grind: string | null; grindPts: number }
+type Sk8Window = { sk8?: { counters(): Counters; state(): Sk8State; place(x: number, z: number, heading: number): void } }
 
 type Shot = {
   name: string
@@ -76,10 +77,7 @@ const shots: Shot[] = [
     views: [PHONE],
     async act(page) {
       const state = () => page.evaluate(() => (window as unknown as Sk8Window).sk8!.state())
-      const wait = (what: string, test: string) =>
-        page.waitForFunction(test, undefined, { timeout: 30_000 }).catch(async () => {
-          throw new Error(`the session never got to "${what}": ${JSON.stringify(await state())}`)
-        })
+      const wait = waiter(page)
       await page.getByRole("button", { name: "Drop in" }).click()
       await page.keyboard.down("w")
       await wait("rolling", "window.sk8.state().speed > 3")
@@ -99,7 +97,39 @@ const shots: Shot[] = [
         })
     },
   },
+  {
+    // Down the ruler: roll at it from its end, ollie, and hold the trick thumb in the air. Photographed mid-grind, in
+    // its sparks, with the HUD counting what it pays.
+    name: "grind",
+    path: "/?hq",
+    views: [PHONE],
+    async act(page) {
+      const wait = waiter(page)
+      await page.getByRole("button", { name: "Drop in" }).click()
+      // The ruler lies north-south at x = 9, from z = 0.6 to z = 3.6.
+      await page.evaluate(() => (window as unknown as Sk8Window).sk8!.place(9, 8, 0))
+      await page.keyboard.down("w")
+      await wait("rolling at the ruler", "window.sk8.state().z < 5.2")
+      await page.keyboard.press("Space")
+      await wait("in the air", "window.sk8.state().mode === 'air'")
+      await page.keyboard.down("Space")
+      await wait("grinding", "window.sk8.state().mode === 'grind'")
+      await page.keyboard.up("w")
+      await wait("a grind that has paid more than it starts at", "window.sk8.state().grindPts > 120")
+      // Pushing up the screen into the lock makes it a Nosegrind.
+      await wait("the HUD showing the grind", `/^Nosegrind \\+\\d+$/.test(document.querySelector(".sk8-grind[data-on='1']")?.textContent ?? "")`)
+    },
+  },
 ]
+
+/** Wait in the page until `test` (evaluated there) is true, or throw naming `what` and where the board got to. */
+function waiter(page: Page) {
+  const state = () => page.evaluate(() => (window as unknown as Sk8Window).sk8!.state())
+  return (what: string, test: string) =>
+    page.waitForFunction(test, undefined, { timeout: 30_000 }).catch(async () => {
+      throw new Error(`the session never got to "${what}": ${JSON.stringify(await state())}`)
+    })
+}
 
 /** How much the canvas's own pixels vary, read in the frame they were drawn (afterwards a WebGL canvas reads empty). */
 function contrastOf(page: Page, selector: string): Promise<number> {

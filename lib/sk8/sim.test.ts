@@ -174,6 +174,39 @@ test('without the thumb held, the same jump passes over the rail', () => {
   assert.equal(sim.score, 25)
 })
 
+test('over a rail with the thumb up, the sim says holding would grind it', () => {
+  const s = session()
+  s.sim.x = 9
+  s.sim.z = 7
+  s.run(0.9, NORTH)
+  assert.equal(s.sim.railNear, false, 'on the ground')
+  s.tap({ ...NORTH, release: true })
+  let near = false
+  for (let i = 0; i < 60 && s.sim.mode === 'air'; i++) {
+    s.run(DT)
+    near ||= s.sim.railNear
+  }
+  assert.ok(near, 'never said to hold')
+  // Holding, it does not need telling.
+  const held = ollieAtRuler(true)
+  assert.equal(held.sim.railNear, false)
+})
+
+test('a grind pays as it goes, and moves the board along the rail', () => {
+  const { sim, run } = ollieAtRuler(true)
+  assert.equal(sim.mode, 'grind')
+  const early = sim.grindPts
+  assert.ok(early >= 100, `worth ${early}`)
+  run(0.2, { hold: true })
+  assert.equal(sim.mode, 'grind')
+  assert.ok(sim.grindPts > early, `still worth ${sim.grindPts}`)
+  assert.ok(sim.grindT > 0.2)
+  // The ruler runs north-south; ridden north, the board is going up the screen.
+  assert.ok(sim.vz < -1 && Math.abs(sim.vx) < 1e-6, `going ${sim.vx}, ${sim.vz}`)
+  run(2)
+  assert.equal(sim.grindPts, 0)
+})
+
 test('meeting a rail sideways is a slide', () => {
   const { sim, log, run, tap, until } = session()
   sim.x = 6

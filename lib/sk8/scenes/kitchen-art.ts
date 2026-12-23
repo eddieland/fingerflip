@@ -43,16 +43,18 @@ export function laminateTex(w: number, d: number) {
     tex(
       canvas(S, S, (c) => {
         const r = rng(740)
-        c.fillStyle = '#74a69f'
+        c.fillStyle = '#9bcdb8'
         c.fillRect(0, 0, S, S)
         // Fine grain first, then the chips: pale, dark, and a few of the colour the kitchen was in 1978.
-        speckle(c, S, S, 9000, '#ffffff', 0.05, 0.16, 1, 2.4)
-        speckle(c, S, S, 9000, '#1d4a48', 0.05, 0.16, 2, 2.4)
+        speckle(c, S, S, 4500, '#ffffff', 0.02, 0.07, 1, 2.4)
+        speckle(c, S, S, 4500, '#1d4a48', 0.02, 0.07, 2, 2.4)
+        // Quiet, so it is the obstacles that stand out: one chip in twenty is near white.
         for (const [n, color, a] of [
-          [420, '#eef5ee', 0.85],
-          [300, '#4b7f79', 0.8],
-          [110, '#e2795a', 0.75],
-          [90, '#f0c75e', 0.75],
+          [180, '#dcebdc', 0.4],
+          [170, '#5f918a', 0.4],
+          [50, '#d98d6c', 0.45],
+          [40, '#e6c878', 0.45],
+          [22, '#fbfdf2', 0.9],
         ] as const) {
           c.fillStyle = color
           for (let i = 0; i < n; i++) {
@@ -79,12 +81,12 @@ export function laminateTex(w: number, d: number) {
         }
         // Years of knives.
         c.globalAlpha = 1
-        for (let i = 0; i < 34; i++) {
+        for (let i = 0; i < 18; i++) {
           const x = 60 + r() * (S - 120)
           const y = 60 + r() * (S - 120)
           const a = r() * TAU
           const l = 14 + r() * 44
-          c.strokeStyle = r() < 0.6 ? 'rgba(255,255,255,0.3)' : 'rgba(20,50,50,0.25)'
+          c.strokeStyle = 'rgba(20,50,50,0.14)'
           c.lineWidth = 0.8 + r()
           c.beginPath()
           c.moveTo(x, y)
@@ -217,10 +219,10 @@ export function chopTex(F: Fonts) {
     canvas(660, 460, (c, w, h) => {
       const r = rng(31)
       for (let i = 0; i < 6; i++) {
-        c.fillStyle = `hsl(${29 + r() * 6} ${50 + r() * 10}% ${56 + r() * 12}%)`
+        c.fillStyle = `hsl(${31 + r() * 6} ${50 + r() * 10}% ${64 + r() * 9}%)`
         c.fillRect(0, (h * i) / 6, w, h / 6 + 1)
-        for (let k = 0; k < 26; k++) {
-          c.strokeStyle = `rgba(96,48,12,${0.05 + r() * 0.14})`
+        for (let k = 0; k < 22; k++) {
+          c.strokeStyle = `rgba(96,48,12,${0.05 + r() * 0.12})`
           c.lineWidth = 0.6 + r() * 1.8
           const y = (h * (i + r())) / 6
           c.beginPath()
@@ -228,13 +230,21 @@ export function chopTex(F: Fonts) {
           c.bezierCurveTo(w * 0.3, y + (r() - 0.5) * 9, w * 0.7, y + (r() - 0.5) * 9, w, y)
           c.stroke()
         }
-        c.fillStyle = 'rgba(70,32,8,0.5)'
+        c.fillStyle = 'rgba(70,32,8,0.4)'
         c.fillRect(0, (h * i) / 6 - 1, w, 2)
       }
+      // From straight above, a slope is only told by its light: deep at the foot, pale at the lip.
+      const up = c.createLinearGradient(0, 0, w, 0)
+      up.addColorStop(0, 'rgba(104,50,8,0.78)')
+      up.addColorStop(0.45, 'rgba(150,84,20,0.34)')
+      up.addColorStop(0.72, 'rgba(255,226,160,0.12)')
+      up.addColorStop(1, 'rgba(255,240,196,0.8)')
+      c.fillStyle = up
+      c.fillRect(0, 0, w, h)
       // The groove.
       for (const [o, col, lw] of [
-        [27, 'rgba(70,34,8,0.55)', 13],
-        [30, 'rgba(255,228,180,0.5)', 3],
+        [27, 'rgba(70,34,8,0.5)', 11],
+        [30, 'rgba(255,228,180,0.4)', 3],
       ] as const) {
         c.strokeStyle = col
         c.lineWidth = lw
@@ -242,26 +252,45 @@ export function chopTex(F: Fonts) {
         rr(c, o, o, w - o * 2, h - o * 2, 26)
         c.stroke()
       }
-      for (let i = 0; i < 90; i++) {
+      for (let i = 0; i < 40; i++) {
         const x = 90 + r() * (w - 180)
         const y = 70 + r() * (h - 140)
         const a = 1.2 + r() * 0.8
         const l = 20 + r() * 80
-        c.strokeStyle = r() < 0.5 ? 'rgba(80,40,12,0.35)' : 'rgba(255,236,200,0.4)'
+        c.strokeStyle = 'rgba(80,40,12,0.22)'
         c.lineWidth = 1 + r()
         c.beginPath()
         c.moveTo(x, y)
         c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l)
         c.stroke()
       }
-      // Burnt on with a magnifying glass, by somebody.
-      label(c, 'LAUNCH', w * 0.55, h / 2 - 8, `104px ${F.marker}`, 'rgba(66,26,6,0.8)', -0.04)
-      label(c, '→ → →', w * 0.55, h / 2 + 88, `54px ${F.marker}`, 'rgba(66,26,6,0.7)', -0.04)
-      // A thumb hole at the high end.
-      c.fillStyle = '#1d1008'
-      c.beginPath()
-      rr(c, w - 62, h / 2 - 44, 26, 88, 13)
-      c.fill()
+      // Burnt on with a magnifying glass, by somebody: which way is up.
+      c.save()
+      c.translate(118, h / 2)
+      c.rotate(Math.PI / 2)
+      label(c, 'LAUNCH', 0, 0, `88px ${F.marker}`, 'rgba(48,18,4,0.88)', -0.03)
+      c.restore()
+      c.lineJoin = 'miter'
+      for (let i = 0; i < 3; i++) {
+        const x = 236 + i * 116
+        for (const [col, lw] of [
+          ['rgba(96,42,8,0.35)', 46],
+          ['rgba(58,22,4,0.85)', 32],
+        ] as const) {
+          c.strokeStyle = col
+          c.lineWidth = lw
+          c.beginPath()
+          c.moveTo(x, h / 2 - 132)
+          c.lineTo(x + 74, h / 2)
+          c.lineTo(x, h / 2 + 132)
+          c.stroke()
+        }
+      }
+      // The lip, worn white, over its own dark edge.
+      c.fillStyle = 'rgba(60,26,6,0.55)'
+      c.fillRect(w - 22, 0, 8, h)
+      c.fillStyle = '#fffdf0'
+      c.fillRect(w - 14, 0, 14, h)
     }),
   )
 }
@@ -1286,6 +1315,90 @@ export function fadeTex() {
       g.addColorStop(1, 'rgba(4,4,8,0)')
       c.fillStyle = g
       c.fillRect(0, 0, 64, 4)
+    }),
+  )
+}
+
+/** "Drop in here", pointing up the counter. */
+export function dropInTex(F: Fonts) {
+  return tex(
+    canvas(512, 96, (c, w, h) => {
+      c.fillStyle = '#e9dfb8'
+      c.fillRect(0, 12, w, h - 24)
+      speckle(c, w, h, 800, '#6b5d2a', 0.04, 0.12, 2, 3)
+      label(c, 'DROP IN HERE', w / 2 - 34, h / 2, `44px ${F.marker}`, '#141414', -0.01)
+      c.strokeStyle = '#141414'
+      c.lineWidth = 8
+      c.lineCap = 'round'
+      c.lineJoin = 'round'
+      c.beginPath()
+      c.moveTo(431, 74)
+      c.lineTo(434, 25)
+      c.moveTo(414, 44)
+      c.lineTo(434, 24)
+      c.lineTo(453, 46)
+      c.stroke()
+    }),
+  )
+}
+
+export type Foot = { x: number; z: number; w: number; d: number; r: number; round?: boolean; a?: number; hollow?: boolean }
+
+/**
+ * What lies on the whole counter at once, so it is one draw: a soft dark band where each thing stands on it, a wiped
+ * cloth's sheen, and the front edge worn pale by elbows. Shadows here are hard and point one way; the band is what says
+ * a thing touches the counter.
+ */
+export function counterTex(feet: Foot[], X: number, Z: number) {
+  const P = 48
+  return tex(
+    canvas(X * 2 * P, Z * 2 * P, (c, w, h) => {
+      const r = rng(19)
+      c.clearRect(0, 0, w, h)
+      // The last wipe of the cloth, in long arcs.
+      c.lineCap = 'round'
+      for (let i = 0; i < 26; i++) {
+        const x = r() * w
+        const y = r() * h
+        const R = 90 + r() * 120
+        for (let k = 0; k < 5; k++) {
+          c.strokeStyle = `rgba(255,250,225,${0.02 + r() * 0.035})`
+          c.lineWidth = 5 + r() * 12
+          c.beginPath()
+          c.arc(x, y, R + k * 13, 3.5 + r() * 0.2, 5.2 + r() * 0.4)
+          c.stroke()
+        }
+      }
+      for (let i = 0; i < 240; i++) {
+        c.fillStyle = `rgba(255,248,222,${0.05 + r() * 0.12})`
+        ellipse(c, w - 8 - r() * r() * 26, r() * h, 1.5 + r() * 3, 6 + r() * 34)
+        c.fill()
+      }
+      // Drawn off to one side, and only its shadow lands on the canvas: a blur every phone has.
+      const far = w * 2 + 200
+      c.shadowOffsetX = far
+      c.fillStyle = '#000'
+      const band = (grow: number, blur: number, a: number) => {
+        c.shadowBlur = blur * P
+        for (const f of feet) {
+          c.shadowColor = `rgba(5,24,40,${a * (f.a ?? 1)})`
+          c.save()
+          c.translate((f.x + X) * P - far, (f.z + Z) * P)
+          c.rotate(-f.r)
+          const [fw, fd] = [(f.w + grow * 2) * P, (f.d + grow * 2) * P]
+          if (f.round) ellipse(c, 0, 0, fw / 2, fd / 2)
+          else {
+            c.beginPath()
+            c.rect(-fw / 2, -fd / 2, fw, fd)
+          }
+          c.fill()
+          c.restore()
+        }
+      }
+      band(0.1, 0.55, 0.5)
+      band(0.04, 0.14, 0.8)
+      // Nothing under the tray's sheet, which lies lower than this does.
+      for (const f of feet) if (f.hollow) c.clearRect((f.x - f.w / 2 + X) * P, (f.z - f.d / 2 + Z) * P, f.w * P, f.d * P)
     }),
   )
 }

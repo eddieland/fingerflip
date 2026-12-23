@@ -77,7 +77,7 @@ export const looks: Record<string, Look> = {
     const thick = 0.17
     const slope = Math.atan2(s.h, s.w)
     const side = std({ color: '#a9682c', roughness: 0.7 })
-    const plank = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(s.w, s.h), thick, s.d), [side, side, std({ map: A.chopTex(k.F), roughness: 0.6 }), side, side, side])
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(s.w, s.h), thick, s.d), [std({ color: '#3d1f0a', roughness: 0.8 }), side, std({ map: A.chopTex(k.F), roughness: 0.6 }), side, side, side])
     plank.rotation.z = slope
     plank.position.set((Math.sin(slope) * thick) / 2, s.h / 2 - (Math.cos(slope) * thick) / 2, 0)
     const book = new THREE.Mesh(
@@ -435,19 +435,19 @@ export const kitchen: SceneDef = {
   light: {
     id: 'kitchen',
     sun: new THREE.Vector3(-0.74, 0.56, -0.36).normalize(),
-    color: '#ffd592',
-    power: 4.6,
-    sky: '#a9d0ff',
-    ground: '#5f6a5c',
-    fill: 0.62,
-    env: 0.3,
+    color: '#ffd189',
+    power: 5,
+    sky: '#74aaff',
+    ground: '#44607c',
+    fill: 0.45,
+    env: 0.2,
     back: '#0b0c10',
     // The window over the tiles: wide panes with thin bars, a wall between one window and the next, and steam drifting
     // through all of it. `v` is how far a point is from the tiles, `u` where its ray went in along them, `h` how high.
     cookie: `  float v = f.x + 8.0;
   float u = f.y - v * (L.z / L.x);
   float h = v * (L.y / -L.x);
-  float soft = 0.04 + v * 0.02;
+  float soft = 0.06 + v * 0.026;
   float cu = abs(mod(u + 1.0, 11.0) - 5.5);
   float win = 1.0 - smoothstep(4.3 - soft, 4.3 + soft, cu);
   float bu = abs(mod(cu, 2.9) - 1.45);
@@ -455,7 +455,7 @@ export const kitchen: SceneDef = {
   float bars = smoothstep(0.1, 0.1 + soft, bu) * smoothstep(0.1, 0.1 + soft, bh);
   float sill = smoothstep(0.3, 0.5 + soft, h);
   float n = sin(f.x * 0.75 - t * 0.38 + sin(f.y * 0.55 + t * 0.21) * 1.7) * sin(f.y * 0.62 + t * 0.27 + sin(f.x * 0.5 - t * 0.13) * 1.4);
-  return max(win * mix(0.25, 1.0, bars) * sill * mix(0.72, 1.0, smoothstep(-0.6, 0.15, n)), 0.03);`,
+  return mix(0.3, 1.0, win * mix(0.4, 1.0, bars)) * mix(0.5, 1.0, sill) * mix(0.84, 1.0, smoothstep(-0.6, 0.15, n));`,
     dust: { color: '#fff0cf', amount: 0.8 },
   },
   sound: {
@@ -653,6 +653,15 @@ export const kitchen: SceneDef = {
     glow.position.set(kettle.x, 0.02, kettle.z)
     k.add(glow, true, false)
 
+    // ---- where everything stands on the counter ----
+    const feet: A.Foot[] = k.park.solids.filter((s) => s.id !== 'kettle').map((s) => ({ x: s.x, z: s.z, w: s.w, d: s.d, r: s.r, round: s.shape === 'cyl' }))
+    for (const r of k.park.rails) if (r.look !== 'edge') feet.push({ x: (r.ax + r.bx) / 2, z: (r.az + r.bz) / 2, w: r.len, d: (r.wide ?? 0.1) * 0.7, r: Math.atan2(-(r.bz - r.az), r.bx - r.ax), a: 0.6 })
+    // The tray, the tiles behind and at the far end, and the gap down the side of the fridge.
+    feet.push({ x: a.x, z: (a.z + b.z) / 2, w: a.d, d: long, r: 0, hollow: true }, { x: -room.x - 0.5, z: 0, w: 1, d: room.z * 2, r: 0 }, { x: 0, z: -room.z - 0.5, w: room.x * 2, d: 1, r: 0 }, { x: 0, z: room.z + 0.5, w: room.x * 2, d: 1.1, r: 0 })
+    const marks = k.flat(A.counterTex(feet, room.x, room.z), 0, 0, 0, room.x * 2, room.z * 2, { roughness: 0.4, alphaTest: 0.004, depthWrite: false })
+    // Under every other thing that lies on it.
+    marks.renderOrder = -1
+
     // ---- the towel, folded, over the edge ----
     const [t] = k.park.soft
     const flat = room.x - (t.x - t.w / 2) - 0.06
@@ -731,7 +740,7 @@ export const kitchen: SceneDef = {
       [3.9, -1.9, 4],
     ])
       k.flat(mark, x, z, rot, 0.86, 0.86, soft)
-    k.flat(T.tapeLineTex(k.F), start.x, start.z + 0.9, 0.02, 2.7, 0.5, { roughness: 0.9 })
+    k.flat(A.dropInTex(k.F), start.x, start.z + 0.9, 0.02, 2.7, 0.5, { roughness: 0.9 })
 
     // ---- the toaster's cord, and the socket it goes to ----
     const toaster = on('toaster')

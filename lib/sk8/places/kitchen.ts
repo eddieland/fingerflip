@@ -19,7 +19,7 @@ export const kitchen: Place = {
   soft: [{ x: 6.3, z: 0, w: 3.4, d: 1.4 }],
   solids: [
     // The middle line, up the screen: chopping board, cereal, baking tray, toaster, eggs.
-    { id: 'chop', shape: 'wedge', x: 1.6, z: 13.7, r: N, w: 3.2, d: 2.3, h: 0.8, look: 'chop' },
+    { id: 'chop', shape: 'wedge', x: 1.6, z: 13.4, r: N, w: 3.2, d: 2.3, h: 0.8, look: 'chop' },
     { id: 'cereal', shape: 'box', x: 1.6, z: 7.5, r: N, w: 4.6, d: 2.8, h: 0.5, look: 'cereal', edges: 'long' },
     { id: 'tray-s', shape: 'quarter', x: 1.6, z: 2.7, r: S, w: 1.8, d: 3.2, h: 0.7, deck: 0.3, look: 'tray', edges: 'lip' },
     { id: 'tray-n', shape: 'quarter', x: 1.6, z: -0.5, r: N, w: 1.8, d: 3.2, h: 0.7, deck: 0.3, look: 'tray', edges: 'lip' },

@@ -197,7 +197,7 @@ const shots: Shot[] = [
       const wait = waiter(page)
       await page.getByRole("button", { name: "Drop in" }).click()
       await page.keyboard.down("w")
-      await wait("near the top of the chopping board", "window.sk8.state().z < 12.7")
+      await wait("near the top of the chopping board", "window.sk8.state().z < 12.4")
       await page.keyboard.press("Space")
       await wait("in the air", "window.sk8.state().mode === 'air'")
       await wait("the jump to the cereal banked for 650", "window.sk8.state().score === 650")

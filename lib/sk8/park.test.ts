@@ -2,7 +2,10 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clears, heightAt, rails, ROOM, solids, START, WALL_H } from './park'
+import { buildPark, clears, WALL_H } from './park'
+import { bedroom } from './places/bedroom'
+
+const { heightAt, rails, room: ROOM, solids, start: START } = buildPark(bedroom)
 
 const solid = (id: string) => {
   const s = solids.find((s) => s.id === id)

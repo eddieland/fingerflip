@@ -1,19 +1,18 @@
-// The park: a bedroom floor in 2003, in units of 10 cm (the board is one unit long).
+// The park: what there is to skate in one place, in units of 10 cm (the board is one unit long).
 // x runs east, z runs south (down the screen), y is up. Everything solid is a
 // height field, so the board rides whatever `heightAt` returns; rails and ledge
 // edges are line segments it can lock on to from the air. The board is not a
 // point, though: the upright faces of the solids are walls to its outline
 // (`wall`) and their tops are edges its underside can come down on (`perch`).
 // A rail is in the way as well: `bars` gives each one a body, which the board
-// cannot roll through or land on, only grind. Pure data and maths: the scene
-// builds its meshes from the same lists (`look` says which model).
+// cannot roll through or land on, only grind. Pure data and maths: `buildPark`
+// makes one from lists (`ParkDef`; every place in `places/` is one), and the
+// scenes build their meshes from the same lists (`look` says which model).
 
-export const ROOM = { x: 18, z: 13 }
+/** How tall the wall round a room stands. */
 export const WALL_H = 6
-export const RUG = { x: 0, z: 1, w: 8.6, d: 14.4 }
-export const START = { x: 2.9, z: 9.6, heading: 0 }
-/** Where the board sits on show behind the title and in the shop. */
-export const SHOW = { x: 5.4, z: 5.6 }
+/** How far down it is past a side that is a drop. */
+export const DROP = 8
 
 export type Solid = {
   id: string
@@ -52,101 +51,64 @@ export type Rail = {
   bz: number
   by: number
   len: number
-  look: 'ruler' | 'yardstick' | 'pencil' | 'toy' | 'edge'
+  /** Which model it is. `edge` has none: it is the edge of something else, and has no body of its own. */
+  look: string
+  /** How wide its body is, and how far that runs on past each end of the line that is ground. */
+  wide: number
+  over: number
 }
 
 /** How wide each kind of rail is, and how far it runs on past each end of the line that is ground. */
-export const RAIL_BODY: Record<Exclude<Rail['look'], 'edge'>, { wide: number; over: number }> = {
+export const RAIL_BODY: Record<string, { wide: number; over: number }> = {
   ruler: { wide: 0.3, over: 0.15 },
   yardstick: { wide: 0.34, over: 0.15 },
   toy: { wide: 0.1, over: 0.1 },
   pencil: { wide: 0.074, over: 0 },
 }
 
-type SolidIn = Omit<Solid, 'cos' | 'sin' | 'rad'>
+export type SolidIn = Omit<Solid, 'cos' | 'sin' | 'rad' | 'bar'>
+export type RailIn = Omit<Rail, 'len' | 'wide' | 'over'> & { wide?: number; over?: number }
 
-const solid = (s: SolidIn): Solid => ({
+export type Side = 'n' | 's' | 'w' | 'e'
+
+/** A named transfer: leave the ground (or a rail) on one of `from`, and next land or lock on one of `to`. Ids of solids or rails; a solid's id covers its edges. */
+export type Gap = { name: string; pts: number; from: string[]; to: string[] }
+
+/** A place as data: everything the physics needs to know about it, and nothing it has to look up. */
+export type ParkDef = {
+  /** Half its width and half its depth. */
+  room: { x: number; z: number }
+  /** Sides with nothing beyond them (the front of a counter) where the others have a wall. Rolled off at speed, the board falls. */
+  drops?: Side[]
+  start: { x: number; z: number; heading: number }
+  /** Patches of the floor that soak a board up: a rug, a tea towel. */
+  soft?: { x: number; z: number; w: number; d: number }[]
+  solids: SolidIn[]
+  rails: RailIn[]
+  gaps?: Gap[]
+}
+
+const solid = (s: SolidIn & { bar?: Rail }): Solid => ({
   ...s,
   cos: Math.cos(s.r),
   sin: Math.sin(s.r),
   rad: Math.hypot(s.w, s.d) / 2 + 0.01,
 })
 
-const N = Math.PI / 2 // local +x points north (up the screen)
-const S = -Math.PI / 2
-const E = 0
-const W = Math.PI
+/** Yaws for a solid whose local +x (a ramp's high end) points north (up the screen), south, east or west. */
+export const N = Math.PI / 2
+export const S = -Math.PI / 2
+export const E = 0
+export const W = Math.PI
 
-const placed: Solid[] = [
-  // The toy ramp set on the play rug: quarter, kicker, box, kicker, quarter, in a line down the screen.
-  { id: 'funbox', shape: 'box', x: 0, z: 1, r: N, w: 2.6, d: 1.8, h: 0.45, look: 'toybox', edges: 'long', gap: { name: 'Funbox Clear', pts: 250 } },
-  { id: 'funbox-s', shape: 'wedge', x: 0, z: 3.2, r: N, w: 1.8, d: 1.8, h: 0.45, look: 'toywedge' },
-  { id: 'funbox-n', shape: 'wedge', x: 0, z: -1.2, r: S, w: 1.8, d: 1.8, h: 0.45, look: 'toywedge' },
-  { id: 'quarter-s', shape: 'quarter', x: 0, z: 6.6, r: S, w: 2.2, d: 3.2, h: 1.0, deck: 0.6, look: 'toyquarter', edges: 'lip' },
-  { id: 'quarter-n', shape: 'quarter', x: 0, z: -4.4, r: N, w: 2.2, d: 3.2, h: 1.0, deck: 0.6, look: 'toyquarter', edges: 'lip' },
+/** A rail as data, from a to b, each end with its height. */
+export const rail = (id: string, look: string, ax: number, az: number, ay: number, bx: number, bz: number, by: number): RailIn => ({ id, look, ax, az, ay, bx, bz, by })
 
-  // Your real skateboard, lying in the corner: a long high ledge with a kicker at each end, and a binder to get up.
-  { id: 'deck', shape: 'box', x: -9.5, z: -8.5, r: E, w: 5.6, d: 2.0, h: 1.05, look: 'realdeck', edges: 'long' },
-  { id: 'deck-e', shape: 'wedge', x: -5.95, z: -8.5, r: E, w: 1.5, d: 2.0, h: 1.4, h0: 1.05, look: 'none' },
-  { id: 'deck-w', shape: 'wedge', x: -13.05, z: -8.5, r: W, w: 1.5, d: 2.0, h: 1.4, h0: 1.05, look: 'none' },
-  { id: 'binder', shape: 'wedge', x: -9.5, z: -6.1, r: N, w: 2.8, d: 2.6, h: 1.05, look: 'binder' },
-
-  // Book stairs: a notebook ramp up, a stack to roll across, three steps down, with a ruler for a handrail.
-  { id: 'stairs-ramp', shape: 'wedge', x: 2.2, z: -9.5, r: E, w: 2.4, d: 2.4, h: 0.9, look: 'notebook' },
-  { id: 'stairs-top', shape: 'box', x: 4.6, z: -9.5, r: E, w: 2.4, d: 2.4, h: 0.9, look: 'books3' },
-  { id: 'stairs-2', shape: 'box', x: 6.25, z: -9.5, r: E, w: 0.9, d: 2.4, h: 0.6, look: 'books2' },
-  { id: 'stairs-1', shape: 'box', x: 7.15, z: -9.5, r: E, w: 0.9, d: 2.4, h: 0.3, look: 'books1', gap: { name: 'Book Stairs', pts: 200 } },
-
-  { id: 'textbook', shape: 'box', x: -2.6, z: -10.4, r: 0.2, w: 3.0, d: 2.2, h: 0.3, look: 'textbook', edges: 'long', gap: { name: 'Homework Hop', pts: 150 } },
-
-  // East: the pizza box, and a cardboard kicker aimed over it.
-  { id: 'pizza', shape: 'box', x: 12.5, z: 2.5, r: 0.12, w: 4, d: 4, h: 0.42, look: 'pizza', edges: 'all', gap: { name: 'Pizza Party', pts: 600 } },
-  { id: 'pizza-kicker', shape: 'wedge', x: 12.3, z: 6.5, r: N, w: 1.8, d: 1.6, h: 0.55, look: 'cardboard' },
-
-  // South-east: two kickers with a pile of magazines between them.
-  { id: 'gap-a', shape: 'wedge', x: 5.5, z: 9.6, r: E, w: 1.8, d: 1.6, h: 0.55, look: 'cardboard' },
-  { id: 'gap-mags', shape: 'box', x: 7.8, z: 9.6, r: 0.06, w: 2.0, d: 2.7, h: 0.22, look: 'mags', gap: { name: 'Mag Gap', pts: 300 } },
-  { id: 'gap-b', shape: 'wedge', x: 10.1, z: 9.6, r: W, w: 1.8, d: 1.6, h: 0.55, look: 'cardboard' },
-  { id: 'shoebox', shape: 'box', x: 16.4, z: 8.5, r: 0.05, w: 2.0, d: 3.4, h: 1.15, look: 'shoebox' },
-  { id: 'shoelid', shape: 'box', x: 13.3, z: 10.9, r: -0.1, w: 3.4, d: 2.1, h: 0.16, look: 'shoelid', edges: 'long' },
-
-  // South-west: skate tapes in a row, and the big cardboard ramp against the wall.
-  { id: 'vhs-1', shape: 'box', x: -12.2, z: 7.3, r: 0.1, w: 1.9, d: 1.05, h: 0.25, look: 'vhs', edges: 'long', gap: { name: 'Be Kind, Rewind', pts: 100 } },
-  { id: 'vhs-2', shape: 'box', x: -9.3, z: 7.7, r: -0.06, w: 1.9, d: 1.05, h: 0.25, look: 'vhs', edges: 'long' },
-  { id: 'vhs-3', shape: 'box', x: -6.5, z: 7.5, r: 0.04, w: 1.9, d: 1.05, h: 0.5, look: 'vhs2', edges: 'long' },
-  { id: 'mega', shape: 'wedge', x: -15.3, z: 4.6, r: E, w: 2.6, d: 2.6, h: 0.9, look: 'cardboard' },
-
-  // North-east corner.
-  { id: 'mags', shape: 'box', x: 13.4, z: -5.6, r: 0.25, w: 2.1, d: 2.8, h: 0.3, look: 'mags', edges: 'long' },
-  { id: 'discman', shape: 'cyl', x: 15, z: -10.2, r: 0.5, w: 1.5, d: 1.5, h: 0.28, look: 'discman' },
-
-  // Cans to carve around (or, one day, to clear).
-  { id: 'can-1', shape: 'cyl', x: 16.4, z: -1.8, r: 0.4, w: 0.66, d: 0.66, h: 1.22, look: 'can', gap: { name: 'Can Opener', pts: 500 } },
-  { id: 'can-2', shape: 'cyl', x: -16.6, z: -11.6, r: 2.1, w: 0.66, d: 0.66, h: 1.22, look: 'can' },
-  { id: 'can-3', shape: 'cyl', x: 9.6, z: -3.4, r: 1.2, w: 0.66, d: 0.66, h: 1.22, look: 'can', gap: { name: 'Can Opener', pts: 500 } },
-  { id: 'can-4', shape: 'cyl', x: -4.4, z: 11.5, r: 4, w: 0.66, d: 0.66, h: 1.22, look: 'can', gap: { name: 'Can Opener', pts: 500 } },
-
-  // CD cases: low enough to roll up.
-  { id: 'jewel-1', shape: 'box', x: -6.3, z: 4.2, r: 0.5, w: 1.42, d: 1.25, h: 0.1, look: 'jewel' },
-  { id: 'jewel-2', shape: 'box', x: 8.2, z: -5.6, r: -0.3, w: 1.42, d: 1.25, h: 0.1, look: 'jewel' },
-  { id: 'jewel-3', shape: 'box', x: -15.6, z: -4.6, r: 1.2, w: 1.42, d: 1.25, h: 0.1, look: 'jewel' },
-].map((s) => solid(s as SolidIn))
-
-const rail = (id: string, look: Rail['look'], ax: number, az: number, ay: number, bx: number, bz: number, by: number): Rail => ({
-  id,
-  look,
-  ax,
-  az,
-  ay,
-  bx,
-  bz,
-  by,
-  len: Math.hypot(bx - ax, bz - az),
-})
+const measure = (r: RailIn): Rail => ({ ...RAIL_BODY[r.look], ...r, len: Math.hypot(r.bx - r.ax, r.bz - r.az) }) as Rail
 
 const toWorld = (s: Solid, lx: number, lz: number): [number, number] => [s.x + lx * s.cos + lz * s.sin, s.z - lx * s.sin + lz * s.cos]
 
-function edgeRails(): Rail[] {
+function edgeRails(placed: Solid[]): Rail[] {
   const out: Rail[] = []
   for (const s of placed) {
     if (!s.edges) continue
@@ -155,7 +117,7 @@ function edgeRails(): Rail[] {
     const seg = (n: string, x0: number, z0: number, x1: number, z1: number) => {
       const [ax, az] = toWorld(s, x0, z0)
       const [bx, bz] = toWorld(s, x1, z1)
-      out.push(rail(`${s.id}:${n}`, 'edge', ax, az, s.h, bx, bz, s.h))
+      out.push(measure(rail(`${s.id}:${n}`, 'edge', ax, az, s.h, bx, bz, s.h)))
     }
     if (s.edges === 'lip') {
       const lx = hw - (s.deck ?? 0)
@@ -172,21 +134,9 @@ function edgeRails(): Rail[] {
   return out
 }
 
-export const rails: Rail[] = [
-  rail('handrail', 'ruler', 5.7, -8.62, 1.22, 8.3, -8.62, 0.3),
-  rail('ruler-e', 'ruler', 9.0, 0.6, 0.3, 9.0, 3.6, 0.3),
-  rail('ruler-w', 'ruler', -8.6, 0.2, 0.3, -6.4, 2.3, 0.3),
-  rail('yardstick', 'yardstick', -15.6, 10.9, 0.36, -6.5, 10.9, 0.36),
-  rail('toyrail', 'toy', -13, -4.2, 0.34, -13, -0.6, 0.34),
-  rail('pencil-1', 'pencil', -3.4, 9.3, 0.075, -1.6, 10.0, 0.075),
-  rail('pencil-2', 'pencil', 9.4, -11.6, 0.075, 11.2, -11.3, 0.075),
-  rail('pencil-3', 'pencil', -16.2, 0.6, 0.075, -15.4, 2.3, 0.075),
-  ...edgeRails(),
-]
-
 /** A rail as a solid: a strip under the line that is ground, sloped if the rail is, running on past both ends as the model does. */
 function body(r: Rail): Solid {
-  const { wide, over } = RAIL_BODY[r.look as keyof typeof RAIL_BODY]
+  const { wide, over } = r
   // Local +x is the high end, as for any wedge.
   const up = r.by >= r.ay ? 1 : -1
   const ux = ((r.bx - r.ax) / r.len) * up
@@ -209,16 +159,8 @@ function body(r: Rail): Solid {
   })
 }
 
-const bodies = rails.filter((r) => r.look !== 'edge').map(body)
-
 /** Too low to be in the way: the board rolls over these (a pencil), so they are ground like any other solid. */
 const LOW = 0.1
-
-/** Everything that is ground: the board rides the tallest of these under it. */
-export const solids: Solid[] = [...placed, ...bodies.filter((s) => s.h <= LOW).map((s) => ({ ...s, bar: undefined }))]
-/** The rails that stand off the floor. Not ground: the board runs into them, clips them from above, or grinds them. */
-export const bars: Solid[] = bodies.filter((s) => s.h > LOW)
-const all: Solid[] = [...solids, ...bars]
 
 /** Height of a solid's top over a point in its own frame, which is taken to be on it. */
 function topAt(s: Solid, lx: number, lz: number): number {
@@ -245,17 +187,6 @@ function solidHeight(s: Solid, x: number, z: number): number {
   const lz = dx * s.sin + dz * s.cos
   if (lx < -s.w / 2 || lx > s.w / 2 || lz < -s.d / 2 || lz > s.d / 2) return -1
   return topAt(s, lx, lz)
-}
-
-/** The surface the board rides: the floor, the tallest solid over a point, or the wall past the room's edge. */
-export function heightAt(x: number, z: number): number {
-  if (x < -ROOM.x || x > ROOM.x || z < -ROOM.z || z > ROOM.z) return WALL_H
-  let h = 0
-  for (let i = 0; i < solids.length; i++) {
-    const v = solidHeight(solids[i], x, z)
-    if (v > h) h = v
-  }
-  return h
 }
 
 // ---- the board's outline against the room ----
@@ -402,7 +333,6 @@ function faceTop(s: Solid, n: Near): number {
   const z = n.bz - n.nz * 1e-4 - s.z
   return topAt(s, x * s.cos - z * s.sin, x * s.sin + z * s.cos)
 }
-const before = (n: Near) => heightAt(n.bx + n.nx * 0.03, n.bz + n.nz * 0.03)
 
 /** How far a point is from a solid's outline (negative inside it). */
 export function clearance(s: Solid, x: number, z: number): number {
@@ -447,95 +377,6 @@ function against(s: Solid, cx: number, cz: number, cIn: boolean, px: number, pz:
   return true
 }
 
-/**
- * The wall a disc of the board's outline is pressed into deepest, if any. The disc is at (px, pz)
- * with radius r, on a board whose middle is at (cx, cz) with its wheels at height y; `step` is how
- * far up the wheels can climb. On a hit, `out` has the way out of the wall and how far it is.
- */
-export function wall(cx: number, cz: number, px: number, pz: number, r: number, y: number, step: number, out: Contact): boolean {
-  out.depth = 0
-  out.solid = null
-  // The room's own walls.
-  for (let i = 0; i < 4; i++) {
-    const depth = r - (i === 0 ? px + ROOM.x : i === 1 ? ROOM.x - px : i === 2 ? pz + ROOM.z : ROOM.z - pz)
-    if (depth <= out.depth) continue
-    out.depth = depth
-    out.nx = i === 0 ? 1 : i === 1 ? -1 : 0
-    out.nz = i === 2 ? 1 : i === 3 ? -1 : 0
-    out.top = WALL_H
-  }
-  for (let i = 0; i < all.length; i++) {
-    const s = all[i]
-    const cIn = inside(s, cx, cz)
-    // The board is on top of this one (or over it): none of its faces are in the way.
-    if (cIn && !s.bar && y >= topAt(s, (cx - s.x) * s.cos - (cz - s.z) * s.sin, (cx - s.x) * s.sin + (cz - s.z) * s.cos) - step) continue
-    if (!against(s, cx, cz, cIn, px, pz, r)) continue
-    const top = faceTop(s, near)
-    if (top <= Math.max(y, before(near)) + step) continue
-    const depth = r - near.d
-    if (depth > out.depth) {
-      out.depth = depth
-      out.nx = near.nx
-      out.nz = near.nz
-      out.top = top
-      out.solid = s
-    }
-  }
-  return out.depth > 0
-}
-
-/**
- * The edge a disc of the board's outline comes down on as it falls from y0 to y1: the top of a rail,
- * or of a solid the middle of the board is not over (that is a landing, and `heightAt` has it).
- * On a hit, `out` has the top's height and the way off it for the board's middle.
- */
-export function perch(cx: number, cz: number, px: number, pz: number, y0: number, y1: number, step: number, skip: Rail | null, out: Contact): boolean {
-  out.solid = null
-  out.top = -1
-  for (let i = 0; i < all.length; i++) {
-    const s = all[i]
-    if (s.bar && s.bar === skip) continue
-    const h = solidHeight(s, px, pz)
-    if (h <= out.top || y0 < h - 1e-6 || y1 >= h) continue
-    const cIn = inside(s, cx, cz)
-    if (!s.bar) {
-      if (cIn) continue
-      // Only over a real edge: a slope the board came up from the bottom of is ground.
-      if (!entry(s, cx, cz, px, pz, near) || faceTop(s, near) <= before(near) + step) continue
-    }
-    nearest(s, cx, cz, cnear)
-    out.top = h
-    out.nx = cnear.nx
-    out.nz = cnear.nz
-    out.depth = -cnear.d
-    out.solid = s
-  }
-  return out.solid !== null
-}
-
-/** How steeply the surface under a point climbs in the direction (fx, fz): the slope of a ramp, never the edge of a step. */
-export function gradeAt(x: number, z: number, fx: number, fz: number): number {
-  let h = 0
-  let on: Solid | null = null
-  for (let i = 0; i < solids.length; i++) {
-    const v = solidHeight(solids[i], x, z)
-    if (v > h) {
-      h = v
-      on = solids[i]
-    }
-  }
-  if (!on || on.shape === 'box' || on.shape === 'cyl') return 0
-  const along = fx * on.cos - fz * on.sin
-  if (on.shape === 'wedge') return ((on.h - (on.h0 ?? 0)) / on.w) * along
-  const run = on.w - (on.deck ?? 0)
-  const t = (x - on.x) * on.cos - (z - on.z) * on.sin + on.w / 2
-  if (t >= run || t <= 0) return 0
-  const R = (on.h * on.h + run * run) / (2 * on.h)
-  return (t / Math.sqrt(R * R - t * t)) * along
-}
-
-export const onRug = (x: number, z: number) => Math.abs(x - RUG.x) < RUG.w / 2 && Math.abs(z - RUG.z) < RUG.d / 2
-
 /** Does the straight line a-b pass over the solid, with both ends off it? */
 export function clears(s: Solid, ax: number, az: number, bx: number, bz: number): boolean {
   if (solidHeight(s, ax, az) >= 0 || solidHeight(s, bx, bz) >= 0) return false
@@ -545,4 +386,155 @@ export function clears(s: Solid, ax: number, az: number, bx: number, bz: number)
     if (solidHeight(s, ax + (bx - ax) * t, az + (bz - az) * t) >= 0) return true
   }
   return false
+}
+
+/** Is `id` one of `list`? A solid's id covers the rails made from its edges (`funbox` covers `funbox:a`). */
+export const covers = (list: string[], id: string) => list.some((g) => id === g || (id.startsWith(g) && id[g.length] === ':'))
+
+export type Park = ReturnType<typeof buildPark>
+
+/** Everything the board can ask of a place, from its lists. */
+export function buildPark(def: ParkDef) {
+  const { room, start } = def
+  const soft = def.soft ?? []
+  /** The sides that are drops, in the order `wall` looks at them. */
+  const open = (['w', 'e', 'n', 's'] as const).map((s) => !!def.drops?.includes(s))
+  const placed = def.solids.map(solid)
+  const rails: Rail[] = [...def.rails.map(measure), ...edgeRails(placed)]
+  const bodies = rails.filter((r) => r.look !== 'edge').map(body)
+  /** Everything that is ground: the board rides the tallest of these under it. */
+  const solids: Solid[] = [...placed, ...bodies.filter((s) => s.h <= LOW).map((s) => ({ ...s, bar: undefined }))]
+  /** The rails that stand off the floor. Not ground: the board runs into them, clips them from above, or grinds them. */
+  const bars: Solid[] = bodies.filter((s) => s.h > LOW)
+  const all: Solid[] = [...solids, ...bars]
+
+  /** Past a side that is a drop, with nothing under it. */
+  function over(x: number, z: number): boolean {
+    if (!def.drops) return false
+    const w = x < -room.x
+    const e = x > room.x
+    const n = z < -room.z
+    const s = z > room.z
+    if (!w && !e && !n && !s) return false
+    return !((w && !open[0]) || (e && !open[1]) || (n && !open[2]) || (s && !open[3]))
+  }
+
+  /** The surface the board rides: the floor, the tallest solid over a point, or the wall past the room's edge. */
+  function heightAt(x: number, z: number): number {
+    if (x < -room.x || x > room.x || z < -room.z || z > room.z) return over(x, z) ? -DROP : WALL_H
+    let h = 0
+    for (let i = 0; i < solids.length; i++) {
+      const v = solidHeight(solids[i], x, z)
+      if (v > h) h = v
+    }
+    return h
+  }
+
+  const before = (n: Near) => heightAt(n.bx + n.nx * 0.03, n.bz + n.nz * 0.03)
+
+  /**
+   * The wall a disc of the board's outline is pressed into deepest, if any. The disc is at (px, pz)
+   * with radius r, on a board whose middle is at (cx, cz) with its wheels at height y; `step` is how
+   * far up the wheels can climb. On a hit, `out` has the way out of the wall and how far it is.
+   */
+  function wall(cx: number, cz: number, px: number, pz: number, r: number, y: number, step: number, out: Contact): boolean {
+    out.depth = 0
+    out.solid = null
+    // The room's own walls.
+    for (let i = 0; i < 4; i++) {
+      if (open[i]) continue
+      const depth = r - (i === 0 ? px + room.x : i === 1 ? room.x - px : i === 2 ? pz + room.z : room.z - pz)
+      if (depth <= out.depth) continue
+      out.depth = depth
+      out.nx = i === 0 ? 1 : i === 1 ? -1 : 0
+      out.nz = i === 2 ? 1 : i === 3 ? -1 : 0
+      out.top = WALL_H
+    }
+    for (let i = 0; i < all.length; i++) {
+      const s = all[i]
+      const cIn = inside(s, cx, cz)
+      // The board is on top of this one (or over it): none of its faces are in the way.
+      if (cIn && !s.bar && y >= topAt(s, (cx - s.x) * s.cos - (cz - s.z) * s.sin, (cx - s.x) * s.sin + (cz - s.z) * s.cos) - step) continue
+      if (!against(s, cx, cz, cIn, px, pz, r)) continue
+      const top = faceTop(s, near)
+      if (top <= Math.max(y, before(near)) + step) continue
+      const depth = r - near.d
+      if (depth > out.depth) {
+        out.depth = depth
+        out.nx = near.nx
+        out.nz = near.nz
+        out.top = top
+        out.solid = s
+      }
+    }
+    return out.depth > 0
+  }
+
+  /**
+   * The edge a disc of the board's outline comes down on as it falls from y0 to y1: the top of a rail,
+   * or of a solid the middle of the board is not over (that is a landing, and `heightAt` has it).
+   * On a hit, `out` has the top's height and the way off it for the board's middle.
+   */
+  function perch(cx: number, cz: number, px: number, pz: number, y0: number, y1: number, step: number, skip: Rail | null, out: Contact): boolean {
+    out.solid = null
+    out.top = -1
+    for (let i = 0; i < all.length; i++) {
+      const s = all[i]
+      if (s.bar && s.bar === skip) continue
+      const h = solidHeight(s, px, pz)
+      if (h <= out.top || y0 < h - 1e-6 || y1 >= h) continue
+      const cIn = inside(s, cx, cz)
+      if (!s.bar) {
+        if (cIn) continue
+        // Only over a real edge: a slope the board came up from the bottom of is ground.
+        if (!entry(s, cx, cz, px, pz, near) || faceTop(s, near) <= before(near) + step) continue
+      }
+      nearest(s, cx, cz, cnear)
+      out.top = h
+      out.nx = cnear.nx
+      out.nz = cnear.nz
+      out.depth = -cnear.d
+      out.solid = s
+    }
+    return out.solid !== null
+  }
+
+  /** How steeply the surface under a point climbs in the direction (fx, fz): the slope of a ramp, never the edge of a step. */
+  function gradeAt(x: number, z: number, fx: number, fz: number): number {
+    let h = 0
+    let on: Solid | null = null
+    for (let i = 0; i < solids.length; i++) {
+      const v = solidHeight(solids[i], x, z)
+      if (v > h) {
+        h = v
+        on = solids[i]
+      }
+    }
+    if (!on || on.shape === 'box' || on.shape === 'cyl') return 0
+    const along = fx * on.cos - fz * on.sin
+    if (on.shape === 'wedge') return ((on.h - (on.h0 ?? 0)) / on.w) * along
+    const run = on.w - (on.deck ?? 0)
+    const t = (x - on.x) * on.cos - (z - on.z) * on.sin + on.w / 2
+    if (t >= run || t <= 0) return 0
+    const R = (on.h * on.h + run * run) / (2 * on.h)
+    return (t / Math.sqrt(R * R - t * t)) * along
+  }
+
+  /** The solid the board would be riding at a point, or null on the floor. */
+  function solidAt(x: number, z: number): Solid | null {
+    let h = 0
+    let on: Solid | null = null
+    for (const s of solids) {
+      const v = solidHeight(s, x, z)
+      if (v > h) {
+        h = v
+        on = s
+      }
+    }
+    return on
+  }
+
+  const isSoft = (x: number, z: number) => soft.some((r) => Math.abs(x - r.x) < r.w / 2 && Math.abs(z - r.z) < r.d / 2)
+
+  return { room, start, drops: def.drops ?? [], soft, gaps: def.gaps ?? [], solids, rails, bars, heightAt, over, wall, perch, gradeAt, solidAt, isSoft }
 }

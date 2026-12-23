@@ -1,14 +1,39 @@
-// The afternoon sun through the bedroom's blinds. One directional light casts
-// the shadows; `lit` patches a standard material so that light is also cut by a
-// procedural "cookie": three tall windows, their slats, and leaves moving
-// outside. It is worked out in the shader from where a surface's ray to the
-// sun meets the floor, so it lands on the board and the ramps as well as on
-// the boards. The same patch can make a surface holographic foil (`foil`).
+// A place's light. One directional light casts the shadows; `lit` patches a
+// standard material so that light is also cut by a procedural "cookie" (in the
+// bedroom: three tall windows, their slats, and leaves moving outside). It is
+// worked out in the shader from where a surface's ray to the sun meets the
+// floor, so it lands on the board and the ramps as well as on the boards. The
+// same patch can make a surface holographic foil (`foil`).
+//
+// Each place has a `Light` of its own. Only one is lit at a time (`setLight`),
+// and a material is compiled for the one that is lit when it is first drawn, so
+// what outlives a change of place (the board, the fingers) goes through `relight`.
 
 import * as THREE from 'three'
 
-/** From a surface toward the sun. The windows are in the north wall (the top of the screen). */
-export const SUN = new THREE.Vector3(-0.36, 0.56, -0.74).normalize()
+export type Light = {
+  /** Names the shader compiled for it. */
+  id: string
+  /** From a surface toward the light, one unit long. */
+  sun: THREE.Vector3
+  color: string
+  power: number
+  /** Light from everywhere: from above, from below, how much of it, and how much the room's reflections add. */
+  sky: string
+  ground: string
+  fill: number
+  env: number
+  /** What is seen past the edge of everything. */
+  back: string
+  /**
+   * GLSL for the body of `float skCookie(vec3 p)`: how much of the light reaches the world position p, 0 to 1. It is
+   * handed `L` (the light's direction, as `sun`), `f` (where p's ray to the light meets the floor, in x and z) and
+   * `t` (seconds). It runs for every lit pixel on a phone: a few sines and smoothsteps, no loops.
+   */
+  cookie: string
+  /** The motes hanging in the beams: their colour (added to the picture as it is, not converted from sRGB), and how much of it. None if it is 0. */
+  dust: { color: string; amount: number }
+}
 
 export const lightUniforms = {
   uSkTime: { value: 0 },
@@ -16,33 +41,42 @@ export const lightUniforms = {
 
 const v3 = (v: THREE.Vector3) => `vec3(${v.x.toFixed(5)}, ${v.y.toFixed(5)}, ${v.z.toFixed(5)})`
 
-/** GLSL: how much sun reaches a world position, 0 to 1. */
-export const COOKIE_GLSL = /* glsl */ `
+let current: Light | null = null
+
+/** The light everything drawn from now on is compiled for. */
+export function setLight(l: Light) {
+  current = l
+}
+
+const lighted = () => {
+  if (!current) throw new Error('sk8: no light is set')
+  return current
+}
+
+/** GLSL: how much of the light reaches a world position, 0 to 1. */
+export const cookieGlsl = (l: Light = lighted()) => /* glsl */ `
 uniform float uSkTime;
 float skCookie(vec3 p) {
-  const vec3 L = ${v3(SUN)};
+  const vec3 L = ${v3(l.sun)};
   vec2 f = p.xz - L.xz * (p.y / L.y);
-  float v = f.y + 13.0;
-  float u = f.x - (L.x / L.z) * v;
-  float soft = 0.05 + v * 0.012;
-  float cu = abs(mod(u + 6.0, 12.0) - 6.0);
-  float win = 1.0 - smoothstep(4.5 - soft, 4.5 + soft, cu);
-  float sv = fract(v / 1.25);
-  float e = 0.03 + v * 0.004;
-  float slat = smoothstep(0.0, e * 2.0, sv) * (1.0 - smoothstep(0.7 - e, 0.7 + e, sv));
-  float ext = smoothstep(1.0, 2.0, v) * (1.0 - smoothstep(24.5, 26.5, v));
   float t = uSkTime;
-  float leaf = sin(f.x * 0.9 + t * 0.5 + sin(f.y * 0.7 + t * 0.33) * 1.7) * sin(f.y * 1.1 - t * 0.41 + sin(f.x * 0.8 - t * 0.2) * 1.3);
-  float dapple = mix(0.45, 1.0, smoothstep(-0.55, 0.1, leaf));
-  return win * mix(0.06, 1.0, slat) * ext * dapple;
+${l.cookie}
 }
 `
+
+/** Compile everything under `root` again, for the light that is set now. */
+export function relight(root: THREE.Object3D) {
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) (m as THREE.Material).needsUpdate = true
+  })
+}
 
 const DIR_CALL = 'getDirectionalLightInfo( directionalLight, directLight );'
 
 export type Foil = 'sheet' | 'disc'
 
-/** Patch a lit material for the blinds (and, optionally, foil). Returns the same material. */
+/** Patch a lit material for the cookie (and, optionally, foil). Returns the same material. */
 export function lit<T extends THREE.MeshStandardMaterial>(m: T, foil?: Foil): T {
   const chunk = THREE.ShaderChunk.lights_fragment_begin
   if (!chunk.includes(DIR_CALL)) throw new Error('sk8: three.js changed its light loop; update lib/sk8/light.ts')
@@ -60,7 +94,7 @@ export function lit<T extends THREE.MeshStandardMaterial>(m: T, foil?: Foil): T 
         vSkW = (modelMatrix * skW).xyz;`,
       )
     let frag = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vSkW;\n${COOKIE_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vSkW;\n${cookieGlsl()}`)
       .replace('#include <lights_fragment_begin>', chunk.replace(DIR_CALL, `${DIR_CALL}\n directLight.color *= skCookie(vSkW);`))
     if (foil) {
       frag = frag.replace(
@@ -87,6 +121,6 @@ export function lit<T extends THREE.MeshStandardMaterial>(m: T, foil?: Foil): T 
     }
     shader.fragmentShader = frag
   }
-  m.customProgramCacheKey = () => `sk8-${foil ?? 'lit'}`
+  m.customProgramCacheKey = () => `sk8-${lighted().id}-${foil ?? 'lit'}`
   return m
 }

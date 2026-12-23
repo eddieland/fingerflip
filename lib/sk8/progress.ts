@@ -2,6 +2,8 @@
 // Score turns into allowance, allowance buys parts, parts change how the board
 // rides and how it looks.
 
+import { places, type Place } from './places'
+
 export type Slot = 'deck' | 'wheels' | 'trucks' | 'grip'
 
 export type Part = {
@@ -63,6 +65,41 @@ export type Save = {
   /** Volume of the band, 0 to 1. */
   music: number
   seenHelp: boolean
+  /** Where the next session is, by place id. */
+  place: string
+  /** The goals done, by place id. */
+  goals: Record<string, string[]>
+  /** The best session in each place. */
+  bests: Record<string, number>
+}
+
+/** What a goal pays, the first time it is done. */
+export const GOAL_PAY = 25
+
+export const goalsDone = (save: Pick<Save, 'goals'>, place: string) => save.goals[place] ?? []
+
+/** Goals done, everywhere: what opens the next place. */
+export const goalsTotal = (save: Pick<Save, 'goals'>) => places.reduce((n, p) => n + goalsDone(save, p.id).length, 0)
+
+export const isOpen = (save: Pick<Save, 'goals'>, place: Place) => goalsTotal(save) >= place.needs
+
+/** The save after a goal: kept and paid for the moment it is done, so quitting (or closing the tab) loses nothing. */
+export function afterGoal(old: Save, place: string, id: string): Save {
+  const done = goalsDone(old, place)
+  if (done.includes(id)) return old
+  return { ...old, bucks: old.bucks + GOAL_PAY, goals: { ...old.goals, [place]: [...done, id] } }
+}
+
+/** The save after a session. Its goals were paid as they were done. */
+export function afterSession(old: Save, r: { place: string; score: number; bestCombo: number }): Save {
+  return {
+    ...old,
+    bucks: old.bucks + bucksFor(r.score),
+    best: Math.max(old.best, r.score),
+    bestCombo: Math.max(old.bestCombo, r.bestCombo),
+    sessions: old.sessions + 1,
+    bests: { ...old.bests, [r.place]: Math.max(old.bests[r.place] ?? 0, r.score) },
+  }
 }
 
 const KEY = 'sk8:v1'
@@ -85,6 +122,9 @@ export const freshSave = (): Save => ({
   sound: DEFAULT_VOLUME,
   music: DEFAULT_VOLUME,
   seenHelp: false,
+  place: places[0].id,
+  goals: {},
+  bests: {},
 })
 
 export function loadSave(): Save {
@@ -99,8 +139,21 @@ export function loadSave(): Save {
       const id = got.equipped?.[s.id]
       if (id && owned.includes(id) && partById(id).slot === s.id) equipped[s.id] = id
     }
+    // Only goals and places that still exist. A save from before there were places skated the first one.
+    const goals: Save['goals'] = {}
+    const bests: Save['bests'] = {}
+    for (const p of places) {
+      const ids = got.goals?.[p.id]
+      if (Array.isArray(ids)) goals[p.id] = p.goals.filter((g) => ids.includes(g.id)).map((g) => g.id)
+      const best = Number(got.bests?.[p.id] ?? (got.bests || p !== places[0] ? 0 : got.best))
+      if (best > 0) bests[p.id] = best
+    }
+    const place = places.find((p) => p.id === got.place)
     return {
       ...base,
+      goals,
+      bests,
+      place: place && isOpen({ goals }, place) ? place.id : base.place,
       bucks: Math.max(0, Math.floor(Number(got.bucks) || 0)),
       best: Math.max(0, Number(got.best) || 0),
       bestCombo: Math.max(0, Number(got.bestCombo) || 0),
@@ -116,12 +169,26 @@ export function loadSave(): Save {
   }
 }
 
-export function storeSave(save: Save) {
+/** Keep the save, and return what was kept: goals and bests that another tab has stored since are never lost. */
+export function storeSave(save: Save): Save {
   try {
+    if (localStorage.getItem(KEY)) {
+      const got = loadSave()
+      const goals = { ...save.goals }
+      const bests = { ...save.bests }
+      for (const p of places) {
+        const ids = new Set([...goalsDone(save, p.id), ...goalsDone(got, p.id)])
+        if (ids.size) goals[p.id] = [...ids]
+        const best = Math.max(bests[p.id] ?? 0, got.bests[p.id] ?? 0)
+        if (best > 0) bests[p.id] = best
+      }
+      save = { ...save, goals, bests }
+    }
     localStorage.setItem(KEY, JSON.stringify(save))
   } catch {
     // Private mode or a full disk: the session still plays, it just isn't kept.
   }
+  return save
 }
 
 /** A session's score as allowance. */

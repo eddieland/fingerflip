@@ -187,6 +187,16 @@ html:has(.sk8) body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
+/* A screen that may be taller than a phone on its side: it scrolls. Centre inside it with auto margins, which never push the top out of reach. */
+.sk8-tall {
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
+.sk8-tall > * {
+  flex-shrink: 0;
+}
+
 .sk8-panel {
   position: relative;
   width: 100%;
@@ -233,6 +243,11 @@ html:has(.sk8) body {
 .sk8-btn:active {
   transform: translate(4px, 5px) rotate(-1deg);
   box-shadow: 1px 1px 0 rgb(var(--sk-ink-rgb));
+}
+
+.sk8-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .sk8-btn-hot {
@@ -408,6 +423,44 @@ html:has(.sk8) body {
   color: #fff;
   background: rgb(var(--sk-blood-rgb));
   border: 5px solid rgb(var(--sk-ink-rgb));
+}
+
+.sk8-note {
+  position: absolute;
+  top: 15%;
+  left: 50%;
+  max-width: 88%;
+  padding: 0.1em 0.6em;
+  font-size: 19px;
+  text-align: center;
+  color: rgb(var(--sk-ink-rgb));
+  background: rgb(var(--sk-paper-rgb));
+  transform: translateX(-50%) rotate(-1.5deg);
+  opacity: 0;
+}
+
+.sk8-note[data-kind="goal"] {
+  background: rgb(var(--sk-slime-rgb));
+}
+
+.sk8-note-in {
+  animation: sk8-note 2.6s both;
+}
+
+@keyframes sk8-note {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -14px) rotate(-6deg) scale(1.3);
+  }
+  9%,
+  84% {
+    opacity: 1;
+    transform: translate(-50%, 0) rotate(-1.5deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -8px) rotate(-1.5deg);
+  }
 }
 
 .sk8-pop {
@@ -625,6 +678,88 @@ html:has(.sk8) body {
   background: rgb(var(--sk-tape-rgb));
   border-color: rgb(var(--sk-ink-rgb));
   transform: rotate(-2deg) scale(1.05);
+}
+
+.sk8-spot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px 7px;
+  text-align: left;
+  color: rgb(var(--sk-ink-rgb));
+  background: rgb(var(--sk-paper-rgb));
+  border: 3px solid rgb(var(--sk-ink-rgb));
+  border-radius: 5px;
+  box-shadow: 3px 3px 0 rgb(var(--sk-ink-rgb));
+}
+
+.sk8-spot .sk8-mono {
+  text-shadow: none;
+}
+
+.sk8-spots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr));
+  gap: 7px;
+}
+
+.sk8-spots .sk8-tab {
+  padding: 0.45em 0.3em 0.3em;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.sk8-spots .sk8-tab[data-shut] {
+  opacity: 0.6;
+  border-style: dashed;
+}
+
+/* Goals: a checklist in marker, ticked off. */
+.sk8-goals {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.sk8-goals li {
+  position: relative;
+  padding-left: 1.6em;
+}
+
+.sk8-goals li::before {
+  content: "";
+  position: absolute;
+  left: 0.15em;
+  top: 0.12em;
+  width: 0.85em;
+  height: 0.85em;
+  border: 2px solid currentColor;
+  border-radius: 2px;
+}
+
+.sk8-goals li[data-done] {
+  opacity: 0.62;
+}
+
+.sk8-goals li[data-done]::after {
+  content: "✓";
+  position: absolute;
+  left: 0.12em;
+  top: -0.24em;
+  font-size: 1.35em;
+  color: rgb(var(--sk-blood-rgb));
+}
+
+.sk8-panel .sk8-goals li[data-done]::after {
+  color: rgb(var(--sk-slime-rgb));
+}
+
+.sk8-goals li[data-new] {
+  opacity: 1;
 }
 
 .sk8-list {

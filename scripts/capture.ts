@@ -72,6 +72,17 @@ const shots: Shot[] = [
     },
   },
   {
+    // Where to skate next: the places, and what there is to do in the one that is picked.
+    name: "spots",
+    path: "/?hq",
+    views: [PHONE],
+    async act(page) {
+      await page.getByRole("button", { name: /spots/i }).click()
+      await page.getByRole("button", { name: "Skate here" }).waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(600)
+    },
+  },
+  {
     // A session played from the keyboard: push off, kickflip, roll away. The thumbs, the sim and the HUD all have to
     // work for the score to read 100.
     name: "play",

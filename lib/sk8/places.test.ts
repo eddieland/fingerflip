@@ -3,8 +3,8 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { reach } from '@/scripts/bot'
-import { buildPark, covers } from './park'
+import { achieve, reach } from '@/scripts/bot'
+import { buildPark, clearance, covers } from './park'
 import { places } from './places'
 import { afterGoal, afterSession, freshSave, isOpen, loadSave, storeSave } from './progress'
 import { isSpecial } from './tricks'
@@ -12,6 +12,9 @@ import { isSpecial } from './tricks'
 /** Gaps that want a better board than the first: something to save up for, so no goal may ask for one. Each with the number of a try that makes it. */
 const LATER: Record<string, number> = { 'Can Opener': 573 }
 const BEST = { deck: 'deck-holo', wheels: 'wheels-gold', trucks: 'trucks-gold', grip: 'grip-bolt' }
+
+/** The sides of each place with nothing beyond them. Listed again here because a place still plays without them, as a room with a wall there. */
+const DROPS: Record<string, string[]> = { bedroom: [], kitchen: ['e'] }
 
 test('places open in order, the first at once, and never need more goals than there are before them', () => {
   assert.equal(places[0].needs, 0)
@@ -49,16 +52,41 @@ for (const p of places) {
     assert.equal(p.goals.filter((g) => g.t === 'secret').length, 1)
   })
 
+  test(`${p.id}: it drops where it should, and nowhere else`, () => {
+    assert.deepEqual(park.drops, DROPS[p.id])
+    const { x, z } = p.room
+    for (const [side, at] of Object.entries({ e: [x + 0.5, 1], w: [-x - 0.5, 1], n: [1, -z - 0.5], s: [1, z + 0.5] })) assert.equal(park.over(at[0], at[1]), park.drops.includes(side as 'e'), side)
+  })
+
   test(`${p.id}: the start, the items and the secret are where a board can be`, () => {
     assert.equal(park.heightAt(p.start.x, p.start.z), 0)
     assert.equal(p.items.length, 5)
     for (const it of p.items) {
       assert.ok(Math.abs(it.x) < p.room.x - 0.4 && Math.abs(it.z) < p.room.z - 0.4, `an item at ${it.x}, ${it.z} is out of reach`)
       const above = it.y - park.heightAt(it.x, it.z)
+      for (const b of park.bars) assert.ok(clearance(b, it.x, it.z) > 0.1 || it.y > b.h + 0.1, `an item at ${it.x}, ${it.z} is inside ${b.id}`)
       assert.ok(above > 0.1 && above < 1.1, `an item at ${it.x}, ${it.z} is ${above.toFixed(2)} off what is under it`)
     }
     const top = park.heightAt(p.secret.x, p.secret.z)
     assert.ok(top >= p.secret.y - 1e-6, `the secret wants a height of ${p.secret.y}, and there it is ${top}`)
+    // Grinding along any edge of what it is on top of finds it too, by the middle of the edge.
+    const on = park.solidAt(p.secret.x, p.secret.z)
+    for (const r of park.rails) {
+      if (!on?.edges || !covers([on.id], r.id)) continue
+      const near = Math.hypot((r.ax + r.bx) / 2 - p.secret.x, (r.az + r.bz) / 2 - p.secret.z)
+      assert.ok(Math.min(r.ay, r.by) > p.secret.y + 0.04 && near < p.secret.r - 0.1, `a grind along ${r.id} can miss the secret`)
+    }
+  })
+
+  for (const g of p.goals)
+    if (g.t === 'line' || g.t === 'grind' || g.t === 'manual' || g.t === 'secret')
+      test(`${p.id}: "${g.text}" can be done on the first board`, () => {
+        assert.ok(achieve(p, g, freshSave().equipped) !== null, 'nothing the bot tried did it')
+      })
+
+  // The toaster is as tall as anything with an edge should be: a board gets up there off a ramp, and no higher.
+  test(`${p.id}: nothing to grind is out of reach`, () => {
+    for (const s of park.solids) if (s.edges) assert.ok(s.h <= 1.6, `${s.id} is ${s.h} tall`)
   })
 
   const named = new Set([...park.gaps.map((g) => g.name), ...park.solids.flatMap((s) => (s.gap ? [s.gap.name] : []))])

@@ -189,6 +189,30 @@ const shots: Shot[] = [
     },
   },
   {
+    // The kitchen: up the chopping board and over to the cereal box, which must bank an ollie and the gap for 650, then
+    // a grind along the front edge of the counter, photographed with nothing beside it but the floor.
+    name: "kitchen",
+    path: "/?hq&place=kitchen",
+    views: [PHONE, DESKTOP],
+    async act(page) {
+      const wait = waiter(page)
+      await page.getByRole("button", { name: "Drop in" }).click()
+      await page.keyboard.down("w")
+      await wait("near the top of the chopping board", "window.sk8.state().z < 11.8")
+      await page.keyboard.press("Space")
+      await wait("in the air", "window.sk8.state().mode === 'air'")
+      await wait("the jump to the cereal banked for 650", "window.sk8.state().score === 650")
+      await page.evaluate(() => (window as unknown as Sk8Window).sk8!.place(7.9, 14.5, 0))
+      await wait("rolling along the edge", "window.sk8.state().z < 13")
+      await page.keyboard.press("Space")
+      await wait("in the air over the edge", "window.sk8.state().mode === 'air'")
+      await page.keyboard.down("Space")
+      await wait("grinding the edge", "window.sk8.state().mode === 'grind'")
+      await page.keyboard.up("w")
+      await wait("a grind that has paid more than it starts at", "window.sk8.state().grindPts > 200")
+    },
+  },
+  {
     // A special from the keyboard: stoked by hand (banking enough combos would take a minute), then two flicks one after
     // the other off the floor. It has to bank for what it pays. The name on the HUD is held still for the photograph.
     name: "special",
@@ -223,11 +247,14 @@ const shots: Shot[] = [
   },
 ]
 
-/** Wait in the page until `test` (evaluated there) is true, or throw naming `what` and where the board got to. */
+/**
+ * Wait in the page until `test` (evaluated there) is true, or throw naming `what` and where the board got to. It waits
+ * long, because the game never steps more than 0.05 s a frame: on a slow CI machine a second of it can take 30.
+ */
 function waiter(page: Page) {
   const state = () => page.evaluate(() => (window as unknown as Sk8Window).sk8!.state())
   return (what: string, test: string) =>
-    page.waitForFunction(test, undefined, { timeout: 30_000 }).catch(async () => {
+    page.waitForFunction(test, undefined, { timeout: 90_000 }).catch(async () => {
       throw new Error(`the session never got to "${what}": ${JSON.stringify(await state())}`)
     })
 }
@@ -304,7 +331,7 @@ async function capture(browser: Browser, shot: Shot, view: View): Promise<string
     problems.push(e instanceof Error ? e.message.split("\n")[0] : String(e))
     console.log(`FAIL ${name}`)
   }
-  await page.screenshot({ path: path.join(OUT, `${name}.png`), timeout: 30_000 }).catch(() => problems.push("no screenshot could be taken"))
+  await page.screenshot({ path: path.join(OUT, `${name}.png`), timeout: 90_000 }).catch(() => problems.push("no screenshot could be taken"))
   for (const w of problems.length ? [...new Set(warnings)].slice(0, 12) : []) console.log(`     warning: ${w}`)
   await context.close()
   return problems.map((p) => `${name}: ${p}`)

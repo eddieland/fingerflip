@@ -11,7 +11,9 @@
  *
  * It takes any `ParkDef`, so it can skate one nobody has seen (a park somebody built) as well as the places in the game.
  */
-import { buildPark, clearance, DROP, type Contact, type ParkDef } from "@/lib/sk8/park"
+import { Goals, type Goal } from "@/lib/sk8/goals"
+import { buildPark, clearance, covers, DROP, type Contact, type ParkDef } from "@/lib/sk8/park"
+import type { Place } from "@/lib/sk8/places/types"
 import { freshSave, parts, statsFor, type Slot } from "@/lib/sk8/progress"
 import { DISC, DISCS, Sim, type Input } from "@/lib/sk8/sim"
 import type { Flick } from "@/lib/sk8/tricks"
@@ -309,6 +311,94 @@ export function reach(def: ParkDef, name: string, equipped: Record<Slot, string>
       sim.step(1 / 120, { sx: gx / l, sz: gz / l, hold: hold && !ride && (popped || drops) && !pop && sim.mode !== "ride", flick: null, release: pop })
       if (sim.events.some((e) => e.t === "trick" && e.name === name)) return n
       if (sim.events.some((e) => e.t === "bail")) break
+      sim.events.length = 0
+    }
+  }
+  return null
+}
+
+/**
+ * Can a goal that is a route (a line, a grind, a manual, the secret) be done? Tries it as `reach` does a gap, with the
+ * game's own `Goals` watching: rolls at the first thing it names, pops a little before each one, and either lets go or
+ * holds. Returns the number of the try that did it, or null.
+ */
+export function achieve(place: Place, goal: Goal, equipped: Record<Slot, string>, tries = 1500): number | null {
+  const park = buildPark(place)
+  const stats = statsFor(equipped)
+  /** Its middle, and how far it reaches from there along (ux, uz). */
+  const spot = (id: string) => {
+    const s = park.solids.find((s) => s.id === id)
+    if (s) return { id, x: s.x, z: s.z, half: (ux: number, uz: number) => (Math.abs(ux * s.cos - uz * s.sin) * s.w + Math.abs(ux * s.sin + uz * s.cos) * s.d) / 2 }
+    const r = park.rails.find((r) => r.id === id)!
+    return { id, x: (r.ax + r.bx) / 2, z: (r.az + r.bz) / 2, half: () => r.len / 2 }
+  }
+  const under = park.solidAt(place.secret.x, place.secret.z)
+  for (let n = 1; n <= tries; n++) {
+    const rand = rng(n * 7919)
+    const pick = <T>(list: T[]) => list[Math.floor(rand() * list.length)]
+    let ids: string[]
+    if (goal.t === "secret") {
+      const near = park.solids.filter((s) => s !== under && s.h > 0.2 && s.h < 1.1 && Math.hypot(s.x - place.secret.x, s.z - place.secret.z) < 7)
+      ids = [...(rand() < 0.8 ? [pick(near).id] : []), under!.id]
+    } else if (goal.t === "line") ids = goal.on
+    else if ((goal.t === "grind" || goal.t === "manual") && goal.on) ids = [pick(goal.on)]
+    else throw new Error(`${goal.id} is not a route`)
+    const way = ids.map(spot)
+    const last = way[way.length - 1]
+    // Straight along the line of them, or for one thing on its own along it, either way.
+    let ux = last.x - way[0].x
+    let uz = last.z - way[0].z
+    if (way.length === 1) {
+      const r = park.rails.find((r) => r.id === ids[0])
+      const a = r ? Math.atan2(r.bx - r.ax, r.bz - r.az) + (rand() < 0.5 ? Math.PI : 0) : rand() * Math.PI * 2
+      ux = Math.sin(a)
+      uz = Math.cos(a)
+    }
+    const l = Math.hypot(ux, uz)
+    ux /= l
+    uz /= l
+    // As often as not, up whatever a named gap to the first of them leaves from, if that is behind it.
+    const ramps = goal.t === "line" ? park.gaps.filter((g) => g.to.includes(ids[0])).flatMap((g) => g.from.filter((id) => id !== "floor").map(spot)) : []
+    const ramp = ramps.find((r) => (r.x - way[0].x) * ux + (r.z - way[0].z) * uz < 0)
+    const lift = !!ramp && rand() < 0.7
+    if (lift) way.unshift(ramp)
+    const back = way[0].half(ux, uz) + 0.6 + rand() * 3
+    const off = (rand() - 0.5) * 0.4
+    const sim = new Sim(stats, n, park)
+    sim.x = way[0].x - ux * back - uz * off
+    sim.z = way[0].z - uz * back + ux * off
+    if (Math.abs(sim.x) > park.room.x || Math.abs(sim.z) > park.room.z - 0.5) continue
+    sim.y = park.heightAt(sim.x, sim.z)
+    sim.heading = Math.atan2(ux, -uz)
+    sim.s = stats.speed * (0.5 + rand() * 0.5)
+    // How far before each it pops (still on the last one, if there is a gap to clear), and whether the thumb is down from then on.
+    const grip = goal.t === "secret" ? 0.6 : rand() < 0.5 ? 0.65 : 1
+    const pops = way.map((to, i) => {
+      const was = way[i - 1]
+      const gap = was ? (to.x - was.x) * ux + (to.z - was.z) * uz - to.half(ux, uz) - was.half(ux, uz) : 0
+      return { lead: gap > 0.3 && gap < 2.5 ? gap + rand() * 0.8 : rand() * 1.8 - 0.3, hold: rand() < grip }
+    })
+    const goals = new Goals(place, [])
+    let at = 0
+    let popped = lift ? 0 : -1
+    for (let t = 0; t < 8; t += 1 / 120) {
+      const to = way[at] ?? last
+      const past = (sim.x - to.x) * ux + (sim.z - to.z) * uz
+      const pop = popped < at && at < way.length && (sim.mode === "ride" || sim.mode === "grind") && past > -to.half(ux, uz) - pops[at].lead
+      if (pop) popped = at
+      const down = popped >= 0 && pops[popped].hold && !pop
+      // Along the line, leaning back on to it.
+      const lean = (sim.x - to.x) * uz - (sim.z - to.z) * ux
+      const [gx, gz] = goal.t === "grind" ? [ux, uz] : [ux * 2 - uz * lean, uz * 2 + ux * lean]
+      const g = Math.hypot(gx, gz)
+      const done = at >= way.length && t > 5
+      sim.step(1 / 120, { sx: done ? 0 : gx / g, sz: done ? 0 : gz / g, hold: down && !done, flick: null, release: pop })
+      const on = sim.mode === "grind" ? sim.rail?.id : sim.mode === "ride" ? park.solidAt(sim.x, sim.z)?.id : undefined
+      if (at < way.length && on && covers([way[at].id], on)) at++
+      if (goals.step(sim, sim.events).some((e) => e.t === "goal" && e.goal === goal)) return n
+      // Slammed, stopped dead, or banked it too soon: on to the next.
+      if (sim.events.some((e) => e.t === "bail" || (e.t === "bank" && goal.t === "line" && at > (lift ? 1 : 0)))) break
+      if (t > 1 && sim.speed < 0.2 && !done) break
       sim.events.length = 0
     }
   }

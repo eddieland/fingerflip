@@ -5,9 +5,9 @@
 import * as THREE from 'three'
 
 export type Fonts = { marker: string; head: string; mono: string }
-type Ctx = CanvasRenderingContext2D
+export type Ctx = CanvasRenderingContext2D
 
-function rng(seed: number) {
+export function rng(seed: number) {
   let a = seed >>> 0
   return () => {
     a = (a + 0x6d2b79f5) | 0
@@ -17,7 +17,7 @@ function rng(seed: number) {
   }
 }
 
-function canvas(w: number, h: number, draw: (c: Ctx, w: number, h: number) => void) {
+export function canvas(w: number, h: number, draw: (c: Ctx, w: number, h: number) => void) {
   const cv = document.createElement('canvas')
   cv.width = w
   cv.height = h
@@ -40,12 +40,12 @@ export function tex(cv: HTMLCanvasElement, srgb = true) {
 // ---- shapes a third-grader draws on everything ----
 
 /** A rounded rectangle, or a plain one where the browser has no roundRect. */
-function rr(c: Ctx, x: number, y: number, w: number, h: number, r: number) {
+export function rr(c: Ctx, x: number, y: number, w: number, h: number, r: number) {
   if (c.roundRect) c.roundRect(x, y, w, h, r)
   else c.rect(x, y, w, h)
 }
 
-function star(c: Ctx, x: number, y: number, R: number, r: number, n: number, rot = -Math.PI / 2) {
+export function star(c: Ctx, x: number, y: number, R: number, r: number, n: number, rot = -Math.PI / 2) {
   c.beginPath()
   for (let i = 0; i < n * 2; i++) {
     const a = rot + (i * Math.PI) / n
@@ -112,7 +112,7 @@ function coolS(c: Ctx, x: number, y: number, s: number, color: string) {
   c.stroke()
 }
 
-function bolt(c: Ctx, x: number, y: number, s: number, rot = 0) {
+export function bolt(c: Ctx, x: number, y: number, s: number, rot = 0) {
   c.save()
   c.translate(x, y)
   c.rotate(rot)
@@ -128,7 +128,7 @@ function bolt(c: Ctx, x: number, y: number, s: number, rot = 0) {
 }
 
 /** A row of flame tongues licking from x toward +x. */
-function flames(c: Ctx, x: number, y: number, len: number, h: number, color: string, seed: number) {
+export function flames(c: Ctx, x: number, y: number, len: number, h: number, color: string, seed: number) {
   const r = rng(seed)
   c.fillStyle = color
   c.beginPath()
@@ -146,14 +146,14 @@ function flames(c: Ctx, x: number, y: number, len: number, h: number, color: str
   c.fill()
 }
 
-function checker(c: Ctx, x: number, y: number, w: number, h: number, cols: number, rows: number, a: string, b: string) {
+export function checker(c: Ctx, x: number, y: number, w: number, h: number, cols: number, rows: number, a: string, b: string) {
   c.fillStyle = a
   c.fillRect(x, y, w, h)
   c.fillStyle = b
   for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) if ((i + j) % 2) c.fillRect(x + (w * i) / cols, y + (h * j) / rows, w / cols + 0.5, h / rows + 0.5)
 }
 
-function label(c: Ctx, s: string, x: number, y: number, font: string, color: string, rot = 0, align: CanvasTextAlign = 'center', stroke?: string, sw = 6) {
+export function label(c: Ctx, s: string, x: number, y: number, font: string, color: string, rot = 0, align: CanvasTextAlign = 'center', stroke?: string, sw = 6) {
   c.save()
   c.translate(x, y)
   c.rotate(rot)
@@ -171,7 +171,7 @@ function label(c: Ctx, s: string, x: number, y: number, font: string, color: str
   c.restore()
 }
 
-function speckle(c: Ctx, w: number, h: number, n: number, color: string, a0: number, a1: number, seed: number, size = 1.6) {
+export function speckle(c: Ctx, w: number, h: number, n: number, color: string, a0: number, a1: number, seed: number, size = 1.6) {
   const r = rng(seed)
   c.fillStyle = color
   for (let i = 0; i < n; i++) {

@@ -377,6 +377,13 @@ html:has(.sk8) body {
   margin: env(safe-area-inset-top) env(safe-area-inset-right) 0 0;
 }
 
+/* The small print too: a place can be paler than any shadow under it. */
+.sk8-hud > .absolute > .sk8-mono,
+.sk8-combo {
+  -webkit-text-stroke: 4px rgb(var(--sk-ink-rgb));
+  paint-order: stroke fill;
+}
+
 .sk8-rec {
   display: inline-block;
   width: 0.5em;

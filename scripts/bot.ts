@@ -67,6 +67,9 @@ export function skate(def: ParkDef, from: number, to: number): { problem: string
     const equipped = { ...freshSave().equipped }
     for (const slot of Object.keys(equipped) as Slot[]) equipped[slot] = pick(parts.filter((p) => p.slot === slot)).id
     const sim = new Sim(statsFor(equipped), seed, park)
+    // One session in four is played stoked, with every flick followed by another: specials, and grinds that pay more.
+    const stoked = seed % 4 === 1
+    let second = -1
     // Start anywhere on open floor.
     for (let i = 0; i < 50; i++) {
       sim.x = (rand() * 2 - 1) * (ROOM.x - 1)
@@ -113,6 +116,14 @@ export function skate(def: ParkDef, from: number, to: number): { problem: string
         inp.sx = inp.sz = 0
         inp.drag = rand() < 0.6 ? { vx: (gx / gl) * v, vz: (gz / gl) * v } : null
         inp.aim = rand() < 0.4 ? Math.atan2(gx, -gz) + (rand() - 0.5) : null
+      }
+      if (stoked) {
+        if (!sim.stoked) sim.hype(1)
+        if (inp.flick) second = t + 0.05 + rand() * 0.15
+        else if (second >= 0 && t >= second) {
+          inp.flick = pick(FLICKS)
+          second = -1
+        }
       }
       wasHold = hold
 

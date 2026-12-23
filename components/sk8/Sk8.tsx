@@ -10,11 +10,12 @@ import type { Game, Hud, SessionResult } from "@/lib/sk8/game"
 import { placeById, places } from "@/lib/sk8/places"
 import { afterGoal, afterSession, freshSave, goalsDone, goalsTotal, GOAL_PAY, isOpen, loadSave, parts, slots, statBars, storeSave, type Part, type Save, type Slot } from "@/lib/sk8/progress"
 import type { Fonts } from "@/lib/sk8/textures"
-import { flickTricks, rankFor } from "@/lib/sk8/tricks"
+import { flickTricks, isSpecial, rankFor, specials, type Flick } from "@/lib/sk8/tricks"
 
 type Screen = "loading" | "error" | "title" | "play" | "paused" | "results" | "spots" | "shop" | "help"
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US")
+const ARROWS: Record<Flick, string> = { ul: "↖", u: "↑", ur: "↗", l: "←", r: "→", dl: "↙", d: "↓", dr: "↘" }
 const clock = (s: number) => `${Math.floor(Math.ceil(s) / 60)}:${String(Math.ceil(s) % 60).padStart(2, "0")}`
 
 function replay(el: HTMLElement | null, cls: string) {
@@ -62,12 +63,15 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
   const meterFill = useRef<HTMLDivElement>(null)
   const grindEl = useRef<HTMLDivElement>(null)
   const holdEl = useRef<HTMLDivElement>(null)
+  const stokeBox = useRef<HTMLDivElement>(null)
+  const stokeFill = useRef<HTMLDivElement>(null)
+  const stokeText = useRef<HTMLSpanElement>(null)
   const popEl = useRef<HTMLDivElement>(null)
   const bankEl = useRef<HTMLDivElement>(null)
   const bailEl = useRef<HTMLDivElement>(null)
   const goalEl = useRef<HTMLDivElement>(null)
   const mixerEl = useRef<HTMLDivElement>(null)
-  const shown = useRef({ score: -1, time: "", combo: "", pts: "", meter: -2, grind: "-", hold: true })
+  const shown = useRef({ score: -1, time: "", combo: "", pts: "", meter: -2, grind: "-", hold: true, stoke: -1, stoked: true })
 
   const commit = useCallback((next: Save) => {
     const kept = storeSave(next)
@@ -125,6 +129,16 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
           meterFill.current.dataset.hot = m > 70 ? "1" : ""
         }
       }
+      const stoke = Math.round(h.stoke * 100)
+      if (stoke !== s.stoke) {
+        s.stoke = stoke
+        if (stokeFill.current) stokeFill.current.style.transform = `scaleX(${stoke / 100})`
+      }
+      if (h.stoked !== s.stoked) {
+        s.stoked = h.stoked
+        if (stokeBox.current) stokeBox.current.dataset.on = h.stoked ? "1" : ""
+        if (stokeText.current) stokeText.current.textContent = h.stoked ? "STOKED!" : "STOKE"
+      }
       if (h.grind !== s.grind) {
         s.grind = h.grind
         if (grindEl.current) {
@@ -141,6 +155,7 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
     /** A strip of tape under the score: a goal done, an item found. One at a time, and none of them missed. */
     const notes: [string, string][] = []
     let noting: ReturnType<typeof setTimeout> | null = null
+    let told = 0
     const showNote = () => {
       const el = goalEl.current
       const next = notes.shift()
@@ -171,6 +186,7 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
           trick(name, pts) {
             if (popEl.current) {
               popEl.current.textContent = `${name} +${fmt(pts)}`
+              popEl.current.dataset.special = isSpecial(name) ? "1" : ""
               replay(popEl.current, "sk8-pop")
             }
           },
@@ -180,6 +196,10 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
               bankEl.current.dataset.big = mult >= 4 ? "1" : ""
               replay(bankEl.current, "sk8-bank")
             }
+          },
+          // What to do about it is only news the first few times; the meter and the noise say the rest.
+          stoked: () => {
+            if (told++ < 3) note("Stoked! Flick two ways fast", "stoked")
           },
           bail(lost, fell) {
             if (bailEl.current) {
@@ -232,7 +252,7 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
     const g = game.current
     if (!g) return
     g.audio.unlock()
-    shown.current = { score: -1, time: "", combo: "", pts: "", meter: -2, grind: "-", hold: true }
+    shown.current = { score: -1, time: "", combo: "", pts: "", meter: -2, grind: "-", hold: true, stoke: -1, stoked: true }
     if (comboBox.current) comboBox.current.style.opacity = "0"
     if (!saveRef.current.seenHelp) {
       commit({ ...saveRef.current, seenHelp: true })
@@ -432,6 +452,12 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
           <div ref={scoreEl} className="sk8-head sk8-ink text-[40px] leading-none">
             0
           </div>
+          <div ref={stokeBox} className="sk8-stoke">
+            <div ref={stokeFill} className="sk8-stoke-fill" />
+            <span ref={stokeText} className="sk8-mono">
+              STOKE
+            </span>
+          </div>
         </div>
         <div className="absolute right-3 top-2 flex items-start gap-3">
           <div className="sk8-mono text-right text-[26px] leading-none">
@@ -580,9 +606,21 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
             <button type="button" className="sk8-btn sk8-btn-hot text-[30px]" onClick={() => go("play")}>
               Keep skating
             </button>
-            <button type="button" className="sk8-btn text-[22px]" onClick={play}>
-              Start over
-            </button>
+            <div className="grid grid-cols-2 gap-3">
+              <button type="button" className="sk8-btn text-[22px]" onClick={play}>
+                Start over
+              </button>
+              <button
+                type="button"
+                className="sk8-btn text-[22px]"
+                onClick={() => {
+                  setBack("paused")
+                  setScreen("help")
+                }}
+              >
+                How 2 play
+              </button>
+            </div>
             <button type="button" className="sk8-btn sk8-btn-paper text-[22px]" onClick={() => go("title")}>
               Quit
             </button>
@@ -758,10 +796,10 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
               </div>
             </div>
             <div className="sk8-compass mt-3">
-              {(["ul", "u", "ur", "l", null, "r", "dl", "d", "dr"] as const).map((f, i) =>
+              {(["ul", "u", "ur", "l", null, "r", "dl", "d", "dr"] as const).map((f) =>
                 f ? (
                   <span key={f}>
-                    <i>{"↖↑↗←·→↙↓↘"[i]}</i>
+                    <i>{ARROWS[f]}</i>
                     {flickTricks[f].name}
                   </span>
                 ) : (
@@ -772,12 +810,26 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
               )}
             </div>
             <ul className="mt-3 list-disc space-y-1 pl-5 text-[15px] leading-tight">
-              <li>Every trick before you roll away adds to the multiplier. Manuals link tricks together.</li>
+              <li>Every trick before you roll away adds to the multiplier. To keep one going: hold a manual, <b>swipe back</b> with the left thumb as you land to swivel, or bump a wall, let go of it and <b>tap</b> to pop off.</li>
               <li>Land with your thumb <b>up</b> to bank the combo. Land mid-flip and you lose it.</li>
               <li>You have two minutes until the bell. Points become allowance for the shop.</li>
               <li className="max-sm:hidden">Keyboard: WASD or arrows, space, and I J K L (U O N M for the diagonals).</li>
             </ul>
-            <button type="button" className="sk8-btn sk8-btn-hot mt-4 w-full text-[28px]" onClick={closeHelp}>
+            <div className="mt-3 text-[15px] leading-tight">
+              <b className="sk8-head block text-[20px] text-sk-blood">Get stoked</b>
+              Bank combos, and mix it up, to fill the STOKE bar. While it burns, flick <b>two ways fast</b> (one swipe with a corner in it will do) for a special. Bail and it is gone.
+            </div>
+            <ul className="sk8-specials mt-2">
+              {specials.map((s) => (
+                <li key={s.name} className="min-[360px]:whitespace-nowrap">
+                  <i>{s.keys.map((k) => ARROWS[k]).join("")}</i>
+                  {s.name}
+                  {s.big && "*"}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-[14px] leading-tight">* wants a ramp, or a better deck.</p>
+            <button type="button" className="sk8-btn sk8-btn-hot sticky bottom-0 mt-4 w-full text-[28px]" onClick={closeHelp}>
               {back === "play" ? "Let's go" : "Got it"}
             </button>
           </div>

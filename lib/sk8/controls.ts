@@ -6,22 +6,42 @@
 
 import type { Hand } from './hand'
 import type { Input } from './sim'
-import type { Flick } from './tricks'
+import { flickAt, specialFor, TWO_STEP, type Flick } from './tricks'
 
 export type ControlsUi = { stick: HTMLElement; knob: HTMLElement; thumb: HTMLElement; arrow: HTMLElement }
 
 const R = 54
 /** A steering thumb that gets from near the middle of the stick to near its edge in this long is a kick. */
 const KICK_MS = 160
-const SECTORS: Flick[] = ['r', 'dr', 'd', 'dl', 'l', 'ul', 'u', 'ur']
 const KEY_FLICKS: Record<string, Flick> = { j: 'l', l: 'r', i: 'u', k: 'd', u: 'ul', o: 'ur', n: 'dl', m: 'dl', ',': 'dr', '.': 'dr' }
+
+type Trail = { t: number; x: number; y: number }[]
+
+/**
+ * A thumb that has flicked at `angle` and gone on, without lifting or resting, some other way: the angle of its last
+ * 26 pixels if that is far enough off the first, else null.
+ */
+export function turnedTo(trail: Trail, angle: number): number | null {
+  const end = trail[trail.length - 1]
+  for (let i = trail.length - 2; i >= 0; i--) {
+    const dx = end.x - trail[i].x
+    const dy = end.y - trail[i].y
+    if (Math.hypot(dx, dy) < 26) continue
+    const now = Math.atan2(dy, dx)
+    return Math.cos(now - angle) < 0.36 ? now : null
+  }
+  return null
+}
 
 export class Controls {
   enabled = false
+  /** Read a swipe that turns a corner as two flicks (while the player is stoked, and two make a special). */
+  corners = false
   private sx = 0
   private sz = 0
   private hold = false
-  private flick: Flick | null = null
+  /** Flicks not read yet: one a frame, so that two in one slow frame are still two. */
+  private flicks: Flick[] = []
   private release = false
   private kick = false
   private kx = 0
@@ -38,7 +58,9 @@ export class Controls {
   private trickId: number | null = null
   private armed = true
   private fired = false
-  private trail: { t: number; x: number; y: number }[] = []
+  private trail: Trail = []
+  /** The angle of the flick just made, until the swipe has turned its corner or the moment for it has gone. */
+  private corner: { angle: number; t: number } | null = null
   private pressed = { t: 0, x: 0, y: 0 }
   private keys = new Set<string>()
   private off: (() => void)[] = []
@@ -70,7 +92,7 @@ export class Controls {
   clear() {
     this.sx = this.sz = 0
     this.hold = false
-    this.flick = null
+    this.flicks.length = 0
     this.release = false
     this.kick = false
     this.stickId = this.trickId = null
@@ -98,8 +120,7 @@ export class Controls {
       sx = this.kx
       sz = this.kz
     }
-    const out = { sx, sz, hold: this.hold, flick: this.flick, release: this.release, kick: this.kick }
-    this.flick = null
+    const out = { sx, sz, hold: this.hold, flick: this.flicks.shift() ?? null, release: this.release, kick: this.kick }
     this.release = false
     this.kick = false
     return out
@@ -145,6 +166,7 @@ export class Controls {
       this.trail = [{ t: e.timeStamp, x: p.x, y: p.y }]
       this.pressed = this.trail[0]
       this.fired = false
+      this.corner = null
       this.ui.thumb.style.transform = `translate(${p.x}px, ${p.y}px)`
       this.ui.thumb.style.opacity = '1'
     }
@@ -186,13 +208,21 @@ export class Controls {
       const dx = p.x - from.x
       const dy = p.y - from.y
       const dist = Math.hypot(dx, dy)
-      if (this.armed && dist > 30) {
-        this.fire(SECTORS[Math.round(Math.atan2(dy, dx) / (Math.PI / 4) + 8) % 8], Math.atan2(dy, dx))
+      const turned = this.corner && now - this.corner.t < TWO_STEP * 1000 ? turnedTo(this.trail, this.corner.angle) : null
+      // Only a corner that makes a special: any other hook in a swipe was not meant, and a second trick would be a bail.
+      if (turned !== null && specialFor(flickAt(this.corner!.angle), flickAt(turned))) {
+        this.fire(turned)
+        this.corner = null
+      } else if (this.armed && dist > 30) {
+        const angle = Math.atan2(dy, dx)
+        this.fire(angle)
         this.armed = false
+        this.corner = this.corners ? { angle, t: now } : null
       } else if (!this.armed && dist < 7 && now - from.t > 70) {
         // The thumb has come to rest: the next swipe is a new flick.
         this.armed = true
         this.trail = [{ t: now, x: p.x, y: p.y }]
+        this.corner = null
       }
       this.ui.thumb.style.transform = `translate(${p.x}px, ${p.y}px)`
     }
@@ -219,7 +249,7 @@ export class Controls {
       const p = this.local(e)
       const dx = p.x - this.pressed.x
       const dy = p.y - this.pressed.y
-      if (clean && this.enabled && !this.fired && Math.hypot(dx, dy) > 30 && e.timeStamp - this.pressed.t < 320) this.fire(SECTORS[Math.round(Math.atan2(dy, dx) / (Math.PI / 4) + 8) % 8], Math.atan2(dy, dx))
+      if (clean && this.enabled && !this.fired && Math.hypot(dx, dy) > 30 && e.timeStamp - this.pressed.t < 320) this.fire(Math.atan2(dy, dx))
       else if (clean && this.enabled) this.release = true
       this.ui.thumb.style.opacity = '0'
     }
@@ -233,8 +263,12 @@ export class Controls {
     this.kickArmed = false
   }
 
-  private fire(f: Flick, angle: number) {
-    this.flick = f
+  private queue(f: Flick) {
+    this.flicks = [...this.flicks, f].slice(-2)
+  }
+
+  private fire(angle: number) {
+    this.queue(flickAt(angle))
     this.fired = true
     const a = this.ui.arrow
     a.style.transition = 'none'
@@ -263,7 +297,7 @@ export class Controls {
       }
       return
     }
-    if (down && !e.repeat && KEY_FLICKS[k]) this.flick = KEY_FLICKS[k]
+    if (down && !e.repeat && KEY_FLICKS[k]) this.queue(KEY_FLICKS[k])
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
       e.preventDefault()
       if (down) this.keys.add(k)

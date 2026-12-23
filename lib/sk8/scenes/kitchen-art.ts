@@ -140,7 +140,7 @@ export function linoTex(w: number, d: number) {
   const P = 5
   return tex(
     canvas(w * P, d * P, (c, W, H) => {
-      checker(c, 0, 0, W, H, w / 3, d / 3, '#b0a283', '#86463f')
+      checker(c, 0, 0, W, H, w / 3, d / 3, '#6b614e', '#743c37')
       c.strokeStyle = 'rgba(255,214,140,0.17)'
       c.lineCap = 'butt'
       for (let z = -20; z < d; z += 21)

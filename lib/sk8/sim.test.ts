@@ -9,7 +9,7 @@ import { buildPark } from './park'
 import { bedroom } from './places/bedroom'
 import { freshSave, statsFor } from './progress'
 import { Sim, type ComboEntry, type Input } from './sim'
-import { specials, type Flick } from './tricks'
+import { flickTricks, specials, type Flick } from './tricks'
 
 const { heightAt, room: ROOM, solids } = buildPark(bedroom)
 
@@ -437,6 +437,17 @@ test('three the same are a triple, and a different one still chains', () => {
   assert.equal(sim.score, (700 + 315) * 2)
 })
 
+test('past a triple, the same flick starts again', () => {
+  const { sim, log, run, tap } = session()
+  Object.assign(sim, { mode: 'air', y: 24, vy: 6 })
+  for (let i = 0; i < 4; i++) {
+    tap({ flick: 'l' })
+    run(0.41)
+  }
+  run(1.5)
+  assert.deepEqual(tricks(log), ['Kickflip:100', 'Double Kickflip:350', 'Triple Kickflip:700', 'Kickflip:100'])
+})
+
 test('two kickflips with a landing between them are two tricks', () => {
   const { log, run, tap, until } = session()
   run(1, NORTH)
@@ -483,6 +494,64 @@ test('a swipe back as the board lands swivels it round, once a landing, and hold
   assert.equal(log.filter((l) => l === 'swivel').length, 2)
 })
 
+test('one landing has one swivel in it, however many swipes', () => {
+  const s = session()
+  s.run(1, NORTH)
+  s.tap({ flick: 'l' })
+  s.until({}, () => s.log.includes('land'))
+  s.tap({ sz: 1, kick: true })
+  s.until({}, () => s.sim.turnA === 0)
+  // Still going up the screen, the combo still open: a swipe back now is the brake.
+  assert.ok(s.sim.combo.length === 2 && s.sim.speed > 2)
+  s.tap({ sz: 1, kick: true })
+  assert.ok(s.sim.speed < 1)
+  s.run(1)
+  assert.deepEqual(tricks(s.log), ['Kickflip:100', 'Swivel:60'])
+})
+
+test('each swivel of a combo holds it open for less, and the next combo starts afresh', () => {
+  const s = session()
+  s.sim.z = 11
+  s.run(0.8, NORTH)
+  /** Kickflip, land, swivel: how long until it would bank. Then either let it, or go again. */
+  const swivel = (flick: Flick) => {
+    const n = s.log.filter((l) => l === 'land').length
+    s.tap({ flick })
+    s.until({}, () => s.log.filter((l) => l === 'land').length > n)
+    const way = s.sim.heading + (s.sim.s < 0 ? Math.PI : 0)
+    s.tap({ sx: -Math.sin(way), sz: Math.cos(way), kick: true })
+  }
+  const link = () => {
+    const banks = s.log.filter((l) => l.startsWith('bank')).length
+    let t = 0
+    s.until({}, () => (t += DT) > 0 && s.log.filter((l) => l.startsWith('bank')).length > banks)
+    return t
+  }
+  swivel('l')
+  const first = link()
+  Object.assign(s.sim, { z: 9 })
+  swivel('l')
+  swivel('r')
+  const second = link()
+  Object.assign(s.sim, { z: 9 })
+  swivel('l')
+  const fresh = link()
+  assert.ok(Math.abs(first - 0.4) < 0.02, `held for ${first}`)
+  assert.ok(Math.abs(second - 0.34) < 0.02, `then for ${second}`)
+  assert.ok(Math.abs(fresh - first) < 0.01, `and in a new combo ${fresh}`)
+})
+
+test('only the first swivel and the first wallop of a combo multiply it', () => {
+  const { sim } = session()
+  const e = (name: string) => ({ name, pts: 10 })
+  sim.combo = [e('Kickflip'), e('Swivel'), e('Swivel'), e('Wallop'), e('Heelflip'), e('Wallop'), e('Swivel')]
+  assert.equal(sim.mult, 4)
+  assert.equal(sim.comboTotal(), 70 * 4)
+  sim.settle()
+  const [bank] = sim.events
+  assert.ok(bank.t === 'bank' && bank.mult === 4 && bank.pts === 280)
+})
+
 test('with nothing to link, or too late, a swipe back is the brake it always was', () => {
   const { sim, log, run, tap, until } = session()
   run(1, NORTH)
@@ -520,7 +589,7 @@ test('and in the air, once an air, whether the tap comes just before the bump or
     // At the room's east wall, well up.
     Object.assign(sim, { mode: 'air', x: 16.6, z: -4, y: 1.4, heading: EAST, vx: 4 })
     if (early) {
-      until({}, () => sim.x > 17.2)
+      until({}, () => sim.x > 17.42)
       tap({ release: true })
       until({}, () => log.includes('bonk'))
     } else {
@@ -534,6 +603,39 @@ test('and in the air, once an air, whether the tap comes just before the bump or
     run(1.5)
     assert.deepEqual(tricks(log), ['Wallop:80'], `${early}`)
   }
+})
+
+test('one air has one wallop in it, however many walls', () => {
+  const shaft = buildPark({ room: { x: 0.8, z: 6 }, start: { x: 0, z: 0, heading: 0 }, solids: [], rails: [] })
+  const sim = new Sim(statsFor(freshSave().equipped), 1, shaft)
+  Object.assign(sim, { mode: 'air', y: 12, vx: 4 })
+  let bumps = 0
+  let wallops = 0
+  for (let i = 0; i < 600 && sim.mode === 'air'; i++) {
+    const tap = sim.events.some((e) => e.t === 'bonk')
+    if (tap) bumps++
+    // The next wall at the same speed.
+    if (sim.mode === 'air' && !tap) sim.vx = Math.sign(sim.vx) * 4
+    sim.events.length = 0
+    sim.step(DT, { ...IDLE, release: tap })
+    if (sim.events.some((e) => e.t === 'trick' && e.name === 'Wallop')) wallops++
+  }
+  assert.ok(bumps >= 3, `only bumped ${bumps} times`)
+  assert.equal(wallops, 1)
+})
+
+test('with the steering thumb still pushing at what it bumped, a tap is a hop on to it', () => {
+  // Rolled into the side of the pizza box, and in the air into the side of the room.
+  const s = session()
+  Object.assign(s.sim, { x: 16.5, z: 2.5, heading: -EAST, s: 4 })
+  s.until({}, () => s.log.includes('bonk'))
+  s.tap({ sx: -1, release: true })
+  assert.ok(s.sim.vx < 2.3, `thrown out at ${s.sim.vx}`)
+  const air = session()
+  Object.assign(air.sim, { mode: 'air', x: 16.6, z: -4, y: 1.4, heading: EAST, vx: 4 })
+  air.until(RIGHT, () => air.log.includes('bonk'))
+  air.tap({ ...RIGHT, release: true })
+  for (const { sim } of [s, air]) assert.ok(!sim.combo.some((e) => e.name === 'Wallop'))
 })
 
 test('a bump just after a landing holds the combo open long enough to pop off it', () => {
@@ -551,7 +653,7 @@ test('a bump just after a landing holds the combo open long enough to pop off it
 
 test('a tap just before touchdown pops at touchdown; a hold let go there does not', () => {
   const s = session()
-  falling(s, { flick: 'l' }, 0.07)
+  falling(s, { flick: 'l' }, 0.02)
   s.tap({ ...NORTH, release: true })
   s.until(NORTH, () => s.log.includes('land'))
   assert.equal(s.sim.mode, 'air')
@@ -566,22 +668,73 @@ test('a tap just before touchdown pops at touchdown; a hold let go there does no
   assert.equal(held.log.at(-1), 'bank:100')
 })
 
+test('lifting the thumb after a flick is not a tap', () => {
+  const s = session()
+  const { sim, log } = s
+  Object.assign(sim, { mode: 'air', x: 17, z: -4, y: 1.4, heading: EAST, vx: 4 })
+  // Flicked and lifted a moment before the room's east wall: a tap there would pop off it.
+  s.tap({ hold: true, flick: 'l' })
+  s.until({ hold: true }, () => sim.x > 17.42)
+  s.tap({ release: true })
+  s.until({}, () => log.includes('bonk'))
+  s.run(1.5)
+  assert.deepEqual(tricks(log), ['Kickflip:100'])
+})
+
 test('a flick just before touchdown carries on into the next air; one before that is still a bail', () => {
   const s = session()
-  falling(s, { release: true }, 0.07)
+  falling(s, { release: true }, 0.02)
   s.tap({ ...NORTH, flick: 'l' })
   s.until(NORTH, () => s.log.includes('land'))
   assert.equal(s.sim.mode, 'air')
   assert.equal(s.sim.trick?.name, 'Kickflip')
-  assert.ok(s.sim.flipA > 0.5, 'it goes on from where it had got to')
+  assert.ok(s.sim.flipA > 0.2, 'it goes on from where it had got to')
   s.run(1.5)
   assert.deepEqual(tricks(s.log), ['Ollie:25', 'Kickflip:100'])
   assert.equal(s.log.at(-1), 'bank:250')
   const early = session()
-  falling(early, { release: true }, 0.15)
+  falling(early, { release: true }, 0.08)
   early.tap({ ...NORTH, flick: 'l' })
   early.run(0.4)
   assert.ok(early.log.includes('bail'))
+})
+
+test('flicking again on top of a trick that has no time left does not save it', () => {
+  const s = session()
+  falling(s, { release: true }, 0.2)
+  s.tap({ ...NORTH, flick: 'l' })
+  s.run(0.17, NORTH)
+  assert.equal(s.sim.mode, 'air')
+  s.tap({ ...NORTH, flick: 'r' })
+  s.run(0.1)
+  assert.equal(s.sim.mode, 'bail')
+})
+
+test('each landing of a combo that needed the moment before it leaves less of one for the next', () => {
+  const s = session()
+  const count = (what: string) => s.log.filter((l) => l === what).length
+  /** Ollie into flick after flick, each a hair before the ground, and how many landings that lasts. */
+  const lasts = (most: number) => {
+    Object.assign(s.sim, { x: 2.9, z: 9.6, heading: 0, s: 3 })
+    s.tap({ release: true })
+    const bails = count('bail')
+    for (let n = 0; ; n++) {
+      if (n < most) {
+        s.until({}, () => s.sim.vy < 0 && s.sim.y + s.sim.vy * 0.015 <= 0.002)
+        s.tap({ flick: 'lr'[n % 2] as Flick })
+      }
+      const lands = count('land')
+      s.until({}, () => count('bail') > bails || count('land') > lands)
+      if (count('bail') > bails || n === most) return n
+    }
+  }
+  // One is forgiven, however many combos have had one before; a string of them is not.
+  for (let i = 0; i < 5; i++) {
+    assert.equal(lasts(1), 1, `combo ${i + 1}`)
+    s.run(1)
+  }
+  const n = lasts(20)
+  assert.ok(n >= 1 && n <= 4, `it lasted ${n} landings`)
 })
 
 test('a flick waiting behind a trick when the board lands is not left over for the next air', () => {
@@ -643,6 +796,60 @@ test('banked combos fill the stoke meter, more for variety; it drains, and a bai
   assert.ok(!sim.stoked && sim.stoke === 0)
 })
 
+test('a trick done another way is no news to the meter, and a combo fills it less once stoked', () => {
+  const after = (names: string[], stoked: boolean) => {
+    const { sim } = session()
+    if (stoked) {
+      sim.hype(1)
+      sim.stoke = 0.5
+    }
+    const was = sim.stoke
+    sim.combo = names.map((name) => ({ name, pts: 10 }))
+    sim.settle()
+    return sim.stoke - was
+  }
+  const one = after(['Kickflip'], false)
+  assert.ok(Math.abs(after(['Kickflip', 'Fakie Kickflip', 'Double Kickflip', 'Kickflip Out'], false) - one) < 1e-9)
+  assert.ok(after(['Kickflip', 'Varial Kickflip'], false) > one * 1.9)
+  const on = after(['Kickflip'], true)
+  assert.ok(on > 0 && on < one / 2, `${on} stoked, ${one} not`)
+})
+
+test('all eight flicks, and a swivel, are remembered: going round them again is no news', () => {
+  const { sim } = session()
+  const names = [...Object.values(flickTricks).map((t) => t.name), 'Swivel']
+  const gains = [...names, ...names].map((name) => {
+    sim.stoke = 0
+    sim.combo = [{ name, pts: 10 }]
+    sim.settle()
+    return sim.stoke
+  })
+  assert.ok(Math.max(...gains.slice(9)) < Math.min(...gains.slice(0, 9)) / 2)
+})
+
+test('steady varied play is stoked for some of a session, not most of it', () => {
+  const s = session()
+  const flicks: Flick[] = ['l', 'r', 'd', 'dl', 'dr', 'u', 'ul', 'ur']
+  let on = 0
+  // Four different flips to a combo, a breath between them, in the middle of the floor, for two minutes.
+  for (let t = 0, n = 0; t < 120; ) {
+    Object.assign(s.sim, { x: 2.9, z: 9.6, heading: 0, s: 3 })
+    for (let k = 0; k < 4; k++) {
+      s.tap({ flick: flicks[n++ % flicks.length] })
+      for (; s.sim.mode === 'air'; t += DT) {
+        s.run(DT)
+        if (s.sim.stoked) on += DT
+      }
+    }
+    for (let i = 0; i < 90; i++, t += DT) {
+      s.run(DT)
+      if (s.sim.stoked) on += DT
+    }
+  }
+  assert.ok(!s.log.includes('bail'))
+  assert.ok(on > 10 && on <= 40, `stoked for ${on.toFixed(0)} s of 120`)
+})
+
 /** Two flicks `apart` seconds from each other, off the floor on this board, and what came of it. */
 function twoStep([a, b]: [Flick, Flick], apart: number, equipped = freshSave().equipped, stoked = true) {
   const s = session(1, equipped)
@@ -670,10 +877,9 @@ test('stoked, two different flicks fast are a special, and the first never waits
 
 test('every special but the two big ones can be landed off the floor on the first board, and those on the best', () => {
   for (const s of specials) {
-    const big = s.pts > 1000
     const stock = twoStep(s.keys, 0.15)
-    assert.equal(stock.sim.score, big ? 0 : s.pts, `${s.name} on the first board`)
-    if (big) assert.equal(twoStep(s.keys, 0.15, BEST).sim.score, s.pts, `${s.name} on the best`)
+    assert.equal(stock.sim.score, s.big ? 0 : s.pts, `${s.name} on the first board`)
+    if (s.big) assert.equal(twoStep(s.keys, 0.15, BEST).sim.score, s.pts, `${s.name} on the best`)
   }
   assert.equal(new Set(specials.map((s) => `${s.flip} ${s.shuv} ${s.wrap}`)).size, specials.length, 'each turns its own way')
   assert.ok(specials.every((s) => s.pts >= 600 && s.pts <= 1500))

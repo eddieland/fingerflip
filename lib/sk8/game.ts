@@ -449,7 +449,7 @@ export class Game {
     h.score = sim.score
     h.time = Math.max(0, this.time)
     h.overtime = this.time <= 0
-    h.mult = sim.combo.length
+    h.mult = sim.mult
     if (sim.combo.length !== this.comboSeen) {
       this.comboSeen = sim.combo.length
       h.combo = sim.combo.map((c) => c.name).join(' + ')

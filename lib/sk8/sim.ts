@@ -21,7 +21,7 @@
 import { buildPark, clears, covers, type Contact, type Park, type Rail } from './park'
 import { bedroom } from './places/bedroom'
 import type { Stats } from './progress'
-import { FAKIE, flickTricks, flipName, flipPts, grinds, HOT, manuals, MOST_TIMES, specialFor, TWO_STEP, type Flick, type GrindKind, type Trick } from './tricks'
+import { FAKIE, flickTricks, flipName, flipPts, grinds, HOT, manuals, MOST_TIMES, plainName, specialFor, TWO_STEP, type Flick, type GrindKind, type Trick } from './tricks'
 
 export type Input = {
   /** Steering stick, in world x and z (z is down the screen), length 0 to 1. */
@@ -102,8 +102,13 @@ const GONE = 0.7
 
 /** A combo banks this long after a clean landing, unless something links it. */
 const BANK = 0.16
-/** A tap, a flick or a swipe back this long before touchdown was meant for the landing, and is acted on there. */
-const BUFFER = 0.1
+/**
+ * A tap, a flick or a swipe back this long before touchdown was meant for the landing, and is acted on there. Each
+ * landing of a combo that needed it leaves the next one `BUFFER_LESS` of the room: it forgives a slip, and does not keep
+ * time for a player who flicks and hopes.
+ */
+const BUFFER = 0.03
+const BUFFER_LESS = 0.7
 /** A press of the trick thumb shorter than this is a tap; longer, it was holding on for something. */
 const TAP = 0.25
 /** For this long after a bump the wall can be popped off, and a combo that was about to bank waits as long. */
@@ -111,17 +116,21 @@ const WALL = 0.25
 /** How long the half-turn takes to come round, and how long it holds a combo open (the first in it; each one after, less). */
 const SWIVEL = 0.18
 const SWIVEL_LINK = 0.4
+const SWIVEL_NAME = 'Swivel'
+const WALLOP_NAME = 'Wallop'
 
 /**
- * Stoke: what one name in a banked combo adds to the meter, for one that has not been landed lately and for one that
- * has (the last `LATELY` are remembered), how much of that counts once stoked, and what drains a second before and after.
+ * Stoke: what one trick in a banked combo adds to the meter, for one that has not been landed lately and for one that
+ * has (the last `LATELY` are remembered, by their plain names: a Fakie Kickflip is no news after a Kickflip, and all
+ * eight flicks in turn are not news for ever), how much of that counts once stoked, and what drains a second before and
+ * after. Played well it comes round again and again, and is never on for good: about a third of a session.
  */
 const FRESH = 0.1
 const STALE = 0.03
-const LATELY = 8
-const STOKED_GAIN = 0.4
+const LATELY = 12
+const STOKED_GAIN = 0.1
 const COOL = 0.01
-const BURN = 1 / 16
+const BURN = 1 / 12
 
 /** The place a sim skates when it is not told another. */
 const HOME = buildPark(bedroom)
@@ -224,6 +233,8 @@ export class Sim {
   /** Whether this landing has had one, and how many the combo has. */
   private swivelled = false
   private swivels = 0
+  /** How many of this combo's landings have needed `BUFFER`. */
+  private saves = 0
 
   /** 0 to 1: fills as combos bank. Once full, `stoked` until it has all run out again. */
   stoke = 0
@@ -292,10 +303,25 @@ export class Sim {
     return this.vx * Math.sin(this.heading) - this.vz * Math.cos(this.heading) >= 0 ? 1 : -1
   }
 
+  /**
+   * What the combo is multiplied by: how many tricks are in it, with all its swivels as one and all its wallops as one.
+   * Both can be done over and over at no risk, so after the first they keep a combo open and pay, but do not build it.
+   */
+  get mult() {
+    let n = 0
+    let links = 0
+    for (const { name } of this.combo) {
+      if (name === SWIVEL_NAME) links |= 1
+      else if (name === WALLOP_NAME) links |= 2
+      else n++
+    }
+    return n + (links & 1) + (links >> 1)
+  }
+
   comboTotal() {
     let sum = 0
     for (const e of this.combo) sum += Math.round(e.pts)
-    return sum * this.combo.length
+    return sum * this.mult
   }
 
   /** What a trick is worth in this combo: less each time the same name comes up. */
@@ -319,16 +345,16 @@ export class Sim {
     this.score += pts
     this.tricksLanded += this.combo.length
     if (pts > this.bestCombo) this.bestCombo = pts
-    this.events.push({ t: 'bank', pts, mult: this.combo.length, entries: this.combo })
+    this.events.push({ t: 'bank', pts, mult: this.mult, entries: this.combo })
     let gain = 0
-    for (const name of new Set(this.combo.map((e) => e.name))) {
+    for (const name of new Set(this.combo.map((e) => plainName(e.name)))) {
       gain += this.lately.includes(name) ? STALE : FRESH
       this.lately = [...this.lately.filter((n) => n !== name), name].slice(-LATELY)
     }
     this.combo = []
     this.gapsDone.clear()
     this.manualN = 0
-    this.swivels = 0
+    this.swivels = this.saves = 0
     this.landT = -1
     this.hype(gain * (this.stoked ? STOKED_GAIN : 1))
   }
@@ -467,12 +493,12 @@ export class Sim {
 
     // The trick thumb.
     if (inp.flick) {
-      this.pop()
+      this.pop(inp)
       this.doFlick(inp.flick)
       return
     }
     if (inp.release) {
-      this.pop()
+      this.pop(inp)
       return
     }
     if (inp.hold) {
@@ -655,6 +681,7 @@ export class Sim {
    * going it is stopped. Kicks stack past the wheels' top speed, which then wears off.
    */
   private kick(inp: Input) {
+    // While it is still coming round, a swipe does nothing: it is the one that asked for the swivel, seen again.
     if (this.turnT > 0 || this.swivel(inp.sx, inp.sz)) return
     const st = this.stats
     const mag = Math.hypot(inp.sx, inp.sz)
@@ -724,7 +751,7 @@ export class Sim {
     this.turnDir = delta < 0 ? -1 : 1
     this.turnA = -this.turnDir * Math.PI
     const on = this.park.solidAt(this.x, this.z)?.id ?? 'floor'
-    Object.assign(this.add('Swivel', 60), { from: on, to: on })
+    Object.assign(this.add(SWIVEL_NAME, 60), { from: on, to: on })
     this.landT = SWIVEL_LINK * Math.pow(0.85, this.swivels++)
     this.events.push({ t: 'swivel' })
     return true
@@ -745,10 +772,10 @@ export class Sim {
     this.events.push({ t: 'manual' })
   }
 
-  private pop() {
+  private pop(inp: Input) {
     this.events.push({ t: 'pop' })
     this.takeoff(Math.sin(this.heading) * this.s, -Math.cos(this.heading) * this.s, this.stats.pop + Math.max(0, this.vyG), true)
-    if (this.bumpT < WALL) this.wallop()
+    if (this.canWallop(inp)) this.wallop()
   }
 
   private bump(speed: number) {
@@ -757,6 +784,11 @@ export class Sim {
     this.bumpN.x = this.wallN.x
     this.bumpN.z = this.wallN.z
     if (this.mode === 'ride' && this.landT >= 0) this.landT = Math.max(this.landT, WALL)
+  }
+
+  /** Not with the thumb still pushing at what it bumped: that is a hop on to it. */
+  private canWallop(inp: Input) {
+    return !this.walloped && this.bumpT < WALL && inp.sx * this.bumpN.x + inp.sz * this.bumpN.z >= -0.3
   }
 
   /** Popped off a wall just bumped, from the ground or in the air (once an air): the wall throws the board back out. */
@@ -770,12 +802,12 @@ export class Sim {
     this.assist = true
     this.bumpT = this.tapT = 9
     this.walloped = true
-    this.add('Wallop', 80)
+    this.add(WALLOP_NAME, 80)
   }
 
   /** The same, for a board already in the air: it needs its pop too. */
-  private wallopInAir() {
-    if (this.walloped || this.bumpT >= WALL) return
+  private wallopInAir(inp: Input) {
+    if (!this.canWallop(inp)) return
     this.events.push({ t: 'pop' })
     this.vy = Math.max(this.vy, this.stats.pop * 0.85)
     this.popped = true
@@ -919,7 +951,7 @@ export class Sim {
       this.heading = wrap(this.heading + clamp(d, -8 * dt, 8 * dt))
     }
 
-    if (inp.flick || this.tapT <= BUFFER) this.wallopInAir()
+    if (inp.flick || this.tapT <= BUFFER) this.wallopInAir(inp)
     if (inp.flick) this.doFlick(inp.flick)
     if (this.trick) {
       this.trickT += dt
@@ -1156,16 +1188,18 @@ export class Sim {
   private land(inp: Input) {
     const hard = -this.vy
     // A flick just before the ground is for the next air, not a bail: the board touches down, pops and goes on turning.
+    // Only one that began that late: a flick on top of a trick that has no time left does not save it.
+    const buffer = BUFFER * Math.pow(BUFFER_LESS, this.saves)
     let again = false
     const { queued } = this
     this.queued = null
     if (this.trick) {
-      const late = this.flickT <= BUFFER
+      const late = this.flickT <= buffer
       if (this.trickProgress() >= 0.72) {
         this.finishTrick()
         again = late && !!queued
         if (again) this.startTrick(queued!)
-      } else if (late) again = true
+      } else if (late && this.trickT <= buffer) again = true
       else {
         this.bail()
         return
@@ -1195,9 +1229,10 @@ export class Sim {
     this.events.push({ t: 'land', hard, sketchy })
     if (this.combo.length) this.landT = BANK
     this.swivelled = false
-    const tapped = this.tapT <= BUFFER
-    if (this.swipeT <= BUFFER) this.swivel(this.swipe.x, this.swipe.z)
-    if (again || tapped) this.pop()
+    const pop = again || this.tapT <= buffer
+    const turned = this.swipeT <= buffer && this.swivel(this.swipe.x, this.swipe.z)
+    if (pop || turned) this.saves++
+    if (pop) this.pop(inp)
   }
 
   private bail(fell = false) {
@@ -1211,7 +1246,7 @@ export class Sim {
     this.gapsDone.clear()
     this.manual = 0
     this.manualN = 0
-    this.swivels = 0
+    this.swivels = this.saves = 0
     this.landT = -1
     this.stoke = 0
     this.stoked = false

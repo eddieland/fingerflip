@@ -6,6 +6,7 @@ import { Goals, type Goal } from './goals'
 import { places, type Place } from './places'
 import { freshSave, statsFor } from './progress'
 import { Sim, type ComboEntry, type SimEvent } from './sim'
+import { specials } from './tricks'
 
 const goals: Goal[] = [
   { id: 'score', t: 'score', pts: 1000, text: '' },
@@ -64,6 +65,18 @@ test('a goal can want any special, or one', () => {
   assert.deepEqual(bank([{ name: '360 Flip', pts: 300 }]), [])
   assert.deepEqual(bank([{ name: 'Thumb War', pts: 600 }], 100), ['any'])
   assert.deepEqual(bank([{ name: 'Paper Cut', pts: 650 }], 100), ['that'])
+})
+
+test('the pizza box wants a flip on to it, and a special is one', () => {
+  const pizza = places[0].goals.find((g) => g.id === 'pizza')!
+  assert.ok(pizza.t === 'trick' && specials.every((s) => pizza.names.includes(s.name)))
+})
+
+test('a goal for tricks in one combo goes by what the combo was multiplied by', () => {
+  const { ids } = tracker()
+  const entries = ['Kickflip', 'Swivel', 'Swivel'].map((name) => ({ name, pts: 60 }))
+  assert.deepEqual(ids([{ t: 'bank', pts: 100, mult: 2, entries }]), [])
+  assert.deepEqual(ids([{ t: 'bank', pts: 100, mult: 3, entries }]), ['mult'])
 })
 
 test('grinds and manuals are timed, and a solid’s name covers its edges', () => {

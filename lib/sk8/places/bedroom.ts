@@ -3,6 +3,7 @@
 // litter to clear.
 
 import { E, N, rail, S, W } from '../park'
+import { specials } from '../tricks'
 import type { Place } from './types'
 
 export const bedroom: Place = {
@@ -93,7 +94,7 @@ export const bedroom: Place = {
     { id: 'items', t: 'items', text: 'Find your 5 lost marbles' },
     { id: 'stairs', t: 'gap', name: 'Book Stairs', text: 'Clear the Book Stairs' },
     { id: 'rail', t: 'grind', secs: 0.4, on: ['handrail'], text: 'Grind the ruler down the book stairs' },
-    { id: 'pizza', t: 'trick', names: ['Kickflip', 'Heelflip', 'Varial Kickflip', 'Varial Heelflip', '360 Flip', 'Hardflip'], on: ['pizza'], text: 'Flip on to, or off, the pizza box' },
+    { id: 'pizza', t: 'trick', names: ['Kickflip', 'Heelflip', 'Varial Kickflip', 'Varial Heelflip', '360 Flip', 'Hardflip', ...specials.map((s) => s.name)], on: ['pizza'], text: 'Flip on to, or off, the pizza box' },
     { id: 'yard', t: 'grind', secs: 1.5, on: ['yardstick'], text: 'Grind the yardstick for 1.5 seconds' },
     { id: 'secret', t: 'secret', text: 'Take the little board up on the big one' },
   ],

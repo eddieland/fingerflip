@@ -29,7 +29,11 @@ export const flickTricks: Record<Flick, Trick> = {
   ur: { name: 'Hardflip', pts: 260, flip: 1, shuv: -1, wrap: 0, dur: 0.5 },
 }
 
-export type Special = Trick & { keys: [Flick, Flick] }
+export type Special = Trick & {
+  keys: [Flick, Flick]
+  /** Too long for an ollie off the floor on the first board. */
+  big?: true
+}
 
 /**
  * What two different flicks do when the second comes within `TWO_STEP` seconds of the first and the player is stoked.
@@ -43,8 +47,8 @@ export const specials: Special[] = [
   { keys: ['d', 'l'], name: 'Spinny Chair', pts: 750, flip: 0, shuv: 4, wrap: 0, dur: 0.64 },
   { keys: ['d', 'r'], name: 'Permission Slip', pts: 800, flip: -1, shuv: -3, wrap: 0, dur: 0.66 },
   { keys: ['u', 'd'], name: 'Pencil Sharpener', pts: 850, flip: 4, shuv: 0, wrap: 0, dur: 0.68 },
-  { keys: ['u', 'l'], name: 'Sugar Rush', pts: 1100, flip: 2, shuv: 2, wrap: 1, dur: 0.86 },
-  { keys: ['u', 'r'], name: 'Past Your Bedtime', pts: 1500, flip: -2, shuv: -2, wrap: 2, dur: 1 },
+  { keys: ['u', 'l'], name: 'Sugar Rush', pts: 1100, flip: 2, shuv: 2, wrap: 1, dur: 0.86, big: true },
+  { keys: ['u', 'r'], name: 'Past Your Bedtime', pts: 1500, flip: -2, shuv: -2, wrap: 2, dur: 1, big: true },
 ]
 
 export const TWO_STEP = 0.22
@@ -123,6 +127,9 @@ export const HOT = 2
 
 const PLAIN = new Map<string, string>([...Object.values(grinds), ...Object.values(manuals)].map((g) => [g.hot, g.name]))
 const PARTS = /^(Fakie )?(?:(Double|Triple) )?(.+?)( Out)?$/
+
+/** A trick without how it was done: "Fakie Double Kickflip Out" is a Kickflip. */
+export const plainName = (name: string) => PLAIN.get(name) ?? PARTS.exec(name)![3]
 
 /**
  * How many of `want` a trick called `name` is: a goal that asks for a Kickflip takes a Fakie Kickflip as one and a

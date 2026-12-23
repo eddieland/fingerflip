@@ -12,7 +12,7 @@ export type Goal = { id: string; text: string } & (
   | { t: 'score'; pts: number }
   /** One combo banked for this much. */
   | { t: 'combo'; pts: number }
-  /** One combo with this many tricks in it. */
+  /** One combo multiplied by this much: this many tricks in it (all its swivels are one, and its wallops). */
   | { t: 'mult'; n: number }
   /** Land a named gap. */
   | { t: 'gap'; name: string }
@@ -87,14 +87,14 @@ export class Goals {
     out.push({ t: 'goal', goal })
   }
 
-  private bank(sim: Sim, { pts, entries }: { pts: number; entries: ComboEntry[] }, out: GoalEvent[]) {
+  private bank(sim: Sim, { pts, mult, entries }: { pts: number; mult: number; entries: ComboEntry[] }, out: GoalEvent[]) {
     for (const goal of this.place.goals) {
       if (this.done.has(goal.id)) continue
-      if (this.met(goal, sim.score, pts, entries)) this.mark(goal, out)
+      if (this.met(goal, sim.score, pts, mult, entries)) this.mark(goal, out)
     }
   }
 
-  private met(g: Goal, score: number, pts: number, entries: ComboEntry[]): boolean {
+  private met(g: Goal, score: number, pts: number, mult: number, entries: ComboEntry[]): boolean {
     const at = (e: ComboEntry, on?: string[]) => !on || (!!e.from && covers(on, e.from)) || (!!e.to && covers(on, e.to))
     switch (g.t) {
       case 'score':
@@ -102,7 +102,7 @@ export class Goals {
       case 'combo':
         return pts >= g.pts
       case 'mult':
-        return entries.length >= g.n
+        return mult >= g.n
       case 'gap':
         return entries.some((e) => e.name === g.name)
       case 'trick': {

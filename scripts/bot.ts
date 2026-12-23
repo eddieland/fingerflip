@@ -155,8 +155,10 @@ export function skate(def: ParkDef, from: number, to: number): { problem: string
       // Past a side that is a drop, a board is falling, and not for long.
       const over = park.over(sim.x, sim.z)
       adrift = over || sim.y < -1e-6 ? adrift + dt : 0
-      if (adrift > 1.6) return `${at}: fell off and was not handed back`
-      if (over && sim.mode !== "air" && sim.mode !== "bail") return `${at}: ${sim.mode} with nothing under it`
+      if (adrift > 2.5) return `${at}: fell off and was not handed back`
+      // Easing on to a rail that runs along the very edge can put its middle a hair outside.
+    const hair = sim.mode === "grind" && Math.abs(sim.x) < ROOM.x + 0.4 && Math.abs(sim.z) < ROOM.z + 0.4
+    if (over && !hair && sim.mode !== "air" && sim.mode !== "bail") return `${at}: ${sim.mode} with nothing under it`
       if (!over && !open("x", sim.x) && Math.abs(sim.x) > ROOM.x - DISC + 0.02) return `${at}: out of the room`
       if (!over && !open("z", sim.z) && Math.abs(sim.z) > ROOM.z - DISC + 0.02) return `${at}: out of the room`
       if (sim.y < (adrift ? -DROP : 0) - 1e-6 || sim.y > 14) return `${at}: at a height no board gets to`

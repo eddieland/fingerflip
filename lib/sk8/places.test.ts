@@ -6,8 +6,8 @@ import { test } from 'node:test'
 import { reach } from '@/scripts/bot'
 import { buildPark, covers } from './park'
 import { places } from './places'
+import { afterGoal, afterSession, freshSave, isOpen, loadSave, storeSave } from './progress'
 import { isSpecial } from './tricks'
-import { afterSession, freshSave, isOpen, loadSave } from './progress'
 
 /** Gaps that want a better board than the first: something to save up for, so no goal may ask for one. Each with the number of a try that makes it. */
 const LATER: Record<string, number> = { 'Can Opener': 573 }
@@ -89,14 +89,28 @@ test('a save from before there were places keeps its best as the first place\u20
   for (const p of places) if (p.needs > 1) assert.equal(isOpen(odd, p), false)
 })
 
-test('a session pays for its score and its new goals, once', () => {
+test('storing a save keeps the goals and bests another tab has stored since', () => {
+  const store = new Map<string, string>()
+  Object.assign(globalThis, { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) } })
+  const [{ id, goals }] = places
+  storeSave({ ...freshSave(), goals: { [id]: [goals[0].id] }, bests: { [id]: 900 } })
+  const kept = storeSave({ ...freshSave(), music: 0.1, goals: { [id]: [goals[1].id] }, bests: { [id]: 500 } })
+  assert.deepEqual(kept.goals[id].toSorted(), [goals[0].id, goals[1].id].toSorted())
+  assert.equal(kept.bests[id], 900)
+  assert.deepEqual(loadSave().goals[id].toSorted(), kept.goals[id].toSorted())
+})
+
+test('a goal pays once, the moment it is done, and a session for its score', () => {
   const [first] = places
   const g = first.goals.slice(0, 2)
-  const a = afterSession(freshSave(), { place: first.id, score: 1000, bestCombo: 400, goals: g })
-  assert.equal(a.bucks, 10 + 50)
-  assert.deepEqual(a.goals[first.id], g.map((x) => x.id))
+  let s = freshSave()
+  for (const x of [...g, g[0]]) s = afterGoal(s, first.id, x.id)
+  assert.equal(s.bucks, 50)
+  assert.deepEqual(s.goals[first.id], g.map((x) => x.id))
+  const a = afterSession(s, { place: first.id, score: 1000, bestCombo: 400 })
+  assert.equal(a.bucks, 60)
   assert.equal(a.bests[first.id], 1000)
-  const b = afterSession(a, { place: first.id, score: 500, bestCombo: 400, goals: [] })
+  const b = afterSession(a, { place: first.id, score: 500, bestCombo: 400 })
   assert.equal(b.bucks, 65)
   assert.equal(b.bests[first.id], 1000)
 })

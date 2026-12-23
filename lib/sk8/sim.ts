@@ -622,7 +622,9 @@ export class Sim {
     const { room } = this.park
     if (!this.park.over(this.x, this.z)) {
       const clear = 1.2
-      if (this.y > -0.01 && !this.park.over(this.x + clear, this.z) && !this.park.over(this.x - clear, this.z) && !this.park.over(this.x, this.z + clear) && !this.park.over(this.x, this.z - clear)) {
+      // On the flat, too: put down on a slope, it would only roll off again.
+      const flat = !this.park.gradeAt(this.x, this.z, 1, 0) && !this.park.gradeAt(this.x, this.z, 0, 1)
+      if (flat && !this.park.over(this.x + clear, this.z) && !this.park.over(this.x - clear, this.z) && !this.park.over(this.x, this.z + clear) && !this.park.over(this.x, this.z - clear)) {
         this.safe.x = this.x
         this.safe.z = this.z
         this.safe.heading = this.heading
@@ -808,7 +810,9 @@ export class Sim {
   /** Down on something, or locked on to it: say so on every trick done on the way, and pay for a named transfer. */
   private arrive(on: string) {
     const { left } = this
-    if (left.clean && this.airT > 0.15) {
+    // Up and back down on the one thing is not a transfer, even where a gap lists it as both ends.
+    const same = left.on.split(':')[0] === on.split(':')[0]
+    if (left.clean && !same && this.airT > 0.15) {
       for (const g of this.park.gaps) {
         if (this.gapsDone.has(g.name) || !covers(g.from, left.on) || !covers(g.to, on)) continue
         this.gapsDone.add(g.name)

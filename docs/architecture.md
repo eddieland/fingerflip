@@ -1,27 +1,8 @@
-# CLAUDE.md
+# Architecture
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+How the game works and why, file by file. The rules for working here are in `AGENTS.md`.
 
-## Project Overview
-
-Fingerflip, a 3D fingerboarding game for phones, drawn with three.js and served by Next.js 16, React 19, TypeScript 7 and Tailwind CSS 4. Live at https://fingerflip.eddie.land. It was `/sk8` on eddie.land (a private repo) until December 2026 and moved here, public, so its CI runs on free minutes. You ride a fingerboard round a bedroom floor in 2003 (and the other places its goals open), seen from almost straight above; tricks build a combo, a session is two minutes (`SESSION_SECONDS`), and every 100 points is $1 of allowance for the shop's decks, wheels, trucks and grip. The left half of the screen steers and pushes, and a swipe of it kicks the board off; the right thumb taps to ollie, flicks for a flip trick (two ways fast, once stoked, for a special), and holds to manual or grind. It saves under `sk8:v1` in `localStorage`. `?hq` holds full render quality and puts the game on `window.sk8` (for screenshots and poking at it); `?hq&place=<id>` starts in a place whether it is open or not. `?hand` is a pilot of other controls: fingers on the board itself, as on a real fingerboard, with the camera in close (see `hand.ts`)
-
-## Commands
-
-```bash
-pnpm install      # Install dependencies
-pnpm dev          # Start development server
-pnpm build        # Production build
-pnpm typecheck    # Type-check without building
-pnpm test         # Unit tests (node:test through tsx): every lib/**/*.test.ts
-pnpm sk8 check    # Skate every place with a seeded bot and fail if the board ends up inside anything
-pnpm capture      # After a build: screenshot the game in headless Chromium and check it (see scripts/capture.ts)
-pnpm start        # Start production server
-```
-
-**Important:** This project uses pnpm, pinned by `packageManager` in `package.json` (pnpm 10 or later switches itself to that version). Keep `pnpm-lock.yaml` up-to-date before pushing to Vercel. pnpm's settings live in `pnpm-workspace.yaml`, not in `package.json`: the `overrides`, and `allowBuilds`, which must name every dependency with an install script (allowed or not) or the install fails. pnpm also refuses releases less than a day old, so a dependency bump may have to wait a day
-
-## Architecture
+Fingerflip, a 3D fingerboarding game for phones, drawn with three.js and served by Next.js 16, React 19, TypeScript 7 and Tailwind CSS 4. Live at https://fingerflip.eddie.land. You ride a fingerboard round a bedroom floor in 2003 (and the other places its goals open), seen from almost straight above; tricks build a combo, a session is two minutes (`SESSION_SECONDS`), and every 100 points is $1 of allowance for the shop's decks, wheels, trucks and grip. The left half of the screen steers and pushes, and a swipe of it kicks the board off; the right thumb taps to ollie, flicks for a flip trick (two ways fast, once stoked, for a special), and holds to manual or grind. It saves under `sk8:v1` in `localStorage`. `?hq` holds full render quality and puts the game on `window.sk8` (for screenshots and poking at it); `?hq&place=<id>` starts in a place whether it is open or not. `?hand` is a pilot of other controls: fingers on the board itself, as on a real fingerboard, with the camera in close (see `hand.ts`)
 
 - **app/page.tsx** - The one page: the fonts (via `next/font`), metadata (`noindex`, no link preview: the game is unlisted) and a viewport fixed for a game (no pinch zoom, drawn under the notch). `app/layout.tsx` only adds the stylesheet and Vercel Analytics
 - **components/sk8/Sk8.tsx** - The game's shell: the screens round the canvas (title, HUD, pause, results, spots, shop, how to play). Whatever changes every frame (score, clock, combo, balance and stoke meters) is written to the DOM through refs, so React only renders when the screen changes
@@ -49,4 +30,4 @@ pnpm start        # Start production server
 - Image optimization disabled (`unoptimized: true`)
 - `@vercel/analytics` is in the root layout; `pnpm capture` ignores the console error a local server gives for its script
 - CI (`.github/workflows/ci.yml`) installs from the lockfile with `--frozen-lockfile`, then runs `pnpm typecheck`, `pnpm test`, `pnpm sk8 check`, `pnpm build` and `pnpm capture`, and lints the workflows with actionlint and zizmor. `ci-passed` is the one check the ruleset requires: a new job goes in its `needs`
-- The repo's settings and rulesets are managed from `eddie-on-gh/github-config` (`repos.yaml`), not by hand
+- The repo's settings and rulesets are managed as code in another repo, not by hand

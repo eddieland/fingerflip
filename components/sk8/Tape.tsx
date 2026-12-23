@@ -24,6 +24,7 @@ function byDay(changes: Change[]): [string, Change[]][] {
 /** `newest` is when the latest change was made; "" when the build has no log, and then there is no tape. */
 export function Tape({ newest }: { newest: string }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const openedAt = useRef(0)
   /** What was new when the tape was last taken out. */
   const [seen, setSeen] = useState(newest)
   const [dot, setDot] = useState(false)
@@ -48,7 +49,8 @@ export function Tape({ newest }: { newest: string }) {
     try {
       const changes = (await (await fetch("/changelog.json")).json()) as Change[]
       setLog(changes)
-      markRead(changes[0]?.at ?? newest)
+      // Closed again before the words came: they have not been read.
+      if (ref.current?.open) markRead(changes[0]?.at ?? newest)
     } catch {
       setLog("failed")
     }
@@ -64,7 +66,9 @@ export function Tape({ newest }: { newest: string }) {
   }
   const open = () => {
     ref.current?.showModal()
-    if (!Array.isArray(log)) void load()
+    openedAt.current = performance.now()
+    if (Array.isArray(log)) markRead(log[0]?.at ?? newest)
+    else void load()
   }
   const close = () => ref.current?.close()
 
@@ -89,7 +93,8 @@ export function Tape({ newest }: { newest: string }) {
         // What was new stops being new once it has been read.
         onClose={() => Array.isArray(log) && setSeen(log[0]?.at ?? newest)}
         // A tap beside the tape lands on the dialog itself.
-        onClick={(e) => e.target === e.currentTarget && close()}
+        // The second press of a double one does too, so not at once.
+        onClick={(e) => e.target === e.currentTarget && performance.now() - openedAt.current > 400 && close()}
       >
         <div className="sk8-tape-shell">
           <div className="sk8-tape-reels" aria-hidden="true">

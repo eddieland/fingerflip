@@ -24,7 +24,7 @@ export interface Change {
 export type Overrides = Record<string, string | null>
 
 /** Work a player never sees, by its title's prefix (`chore:`, `ci(captures):`) or its first words. */
-const UNSEEN = /^(?:(?:build|chore|ci|deps?|docs?|lint|refactor|style|tests?|wip)(?:\([^)]*\))?!?:|(?:bump|merge|revert|initial commit)\b)/i
+const UNSEEN = /^(?:(?:build|chore|ci|deps?|docs?|lint|refactor|style|tests?|wip)(?:\([^)]*\))?!?:|(?:bump \S+ (?:from|to)|merge (?:branch|pull)|revert "|initial commit))/i
 /** Prefixes that say what kind of change it is, which the words after them say better. */
 const KIND = /^(?:feat|feature|fix|perf|ui)(?:\([^)]*\))?!?:\s*/i
 

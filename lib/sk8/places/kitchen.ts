@@ -36,7 +36,7 @@ export const kitchen: Place = {
     { id: 'butter', shape: 'box', x: -4.4, z: 6.6, r: N, w: 1.9, d: 1.2, h: 0.5, look: 'butter', edges: 'long' },
     { id: 'plate', shape: 'cyl', x: -4.4, z: 1.8, r: 0, w: 2.4, d: 2.4, h: 0.1, look: 'plate' },
     { id: 'lunchbox', shape: 'box', x: -6.4, z: 12.2, r: 0, w: 1.9, d: 2.6, h: 0.65, look: 'lunchbox', edges: 'all' },
-    { id: 'sponge', shape: 'box', x: -4.4, z: 10.9, r: 0.35, w: 1.15, d: 0.75, h: 0.32, look: 'sponge', gap: { name: 'Scrub Up', pts: 150 } },
+    { id: 'sponge', shape: 'box', x: -4.2, z: 10.9, r: 0.35, w: 1.15, d: 0.75, h: 0.32, look: 'sponge', gap: { name: 'Scrub Up', pts: 150 } },
 
     // A wedge of cheese is a wedge.
     { id: 'cheese', shape: 'wedge', x: -5.6, z: -1.6, r: N, w: 1.7, d: 1.4, h: 0.6, look: 'cheese' },
@@ -81,7 +81,7 @@ export const kitchen: Place = {
     { id: 'items', t: 'items', text: 'Find the 5 toys from the cereal' },
     { id: 'offender', t: 'gap', name: 'Cereal Offender', text: 'Jump from the chopping board to the cereal box' },
     { id: 'flip', t: 'trick', names: ['Kickflip', 'Heelflip', 'Varial Kickflip', 'Varial Heelflip', '360 Flip', 'Hardflip'], on: ['cereal'], text: 'Flip on to, or off, the cereal box' },
-    { id: 'mult', t: 'mult', n: 5, text: 'Land 5 tricks in one combo' },
+    { id: 'grate', t: 'gap', name: 'The Grate Escape', text: 'Jump from the cheese grater to the eggs' },
     { id: 'knife', t: 'line', on: ['butter', 'knife'], text: 'Get up on the butter, then grind the knife down to the plate' },
     { id: 'edge', t: 'grind', secs: 2.5, on: ['front-s', 'front-n'], text: 'Grind the front edge for 2.5 seconds. Don\u2019t look down' },
     { id: 'tray', t: 'line', on: ['cereal', 'tray-s', 'tray-n'], text: 'Cereal box, then both ends of the baking tray, in one combo. Manual the middle' },

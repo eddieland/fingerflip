@@ -67,6 +67,13 @@ for (const p of places) {
     }
     const top = park.heightAt(p.secret.x, p.secret.z)
     assert.ok(top >= p.secret.y - 1e-6, `the secret wants a height of ${p.secret.y}, and there it is ${top}`)
+    // Grinding along any edge of what it is on top of finds it too, by the middle of the edge.
+    const on = park.solidAt(p.secret.x, p.secret.z)
+    for (const r of park.rails) {
+      if (!on?.edges || !covers([on.id], r.id)) continue
+      const near = Math.hypot((r.ax + r.bx) / 2 - p.secret.x, (r.az + r.bz) / 2 - p.secret.z)
+      assert.ok(Math.min(r.ay, r.by) > p.secret.y + 0.04 && near < p.secret.r - 0.1, `a grind along ${r.id} can miss the secret`)
+    }
   })
 
   for (const g of p.goals)

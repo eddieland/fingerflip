@@ -12,7 +12,7 @@ export type Goal = { id: string; text: string } & (
   | { t: 'score'; pts: number }
   /** One combo banked for this much. */
   | { t: 'combo'; pts: number }
-  /** One combo multiplied by this much: this many tricks in it (all its swivels are one, and its wallops). */
+  /** One combo multiplied by this much: this many tricks in it (all its wallops are one, and a swivel is none). */
   | { t: 'mult'; n: number }
   /** Land a named gap. */
   | { t: 'gap'; name: string }

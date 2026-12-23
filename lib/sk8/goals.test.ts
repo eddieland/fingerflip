@@ -74,7 +74,7 @@ test('the pizza box wants a flip on to it, and a special is one', () => {
 
 test('a goal for tricks in one combo goes by what the combo was multiplied by', () => {
   const { ids } = tracker()
-  const entries = ['Kickflip', 'Swivel', 'Swivel'].map((name) => ({ name, pts: 60 }))
+  const entries = ['Kickflip', 'Heelflip', 'Swivel'].map((name) => ({ name, pts: 60 }))
   assert.deepEqual(ids([{ t: 'bank', pts: 100, mult: 2, entries }]), [])
   assert.deepEqual(ids([{ t: 'bank', pts: 100, mult: 3, entries }]), ['mult'])
 })

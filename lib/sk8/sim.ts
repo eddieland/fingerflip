@@ -113,7 +113,7 @@ const BUFFER_LESS = 0.7
 const TAP = 0.25
 /** For this long after a bump the wall can be popped off, and a combo that was about to bank waits as long. */
 const WALL = 0.25
-/** How long the half-turn takes to come round, and how long it holds a combo open (the first in it; each one after, less). */
+/** How long the half-turn takes to come round, and how long the first in a combo holds it open. */
 const SWIVEL = 0.18
 const SWIVEL_LINK = 0.4
 const SWIVEL_NAME = 'Swivel'
@@ -230,9 +230,8 @@ export class Sim {
   turnA = 0
   private turnT = 0
   private turnDir = 1
-  /** Whether this landing has had one, and how many the combo has. */
+  /** Whether this landing has had one. */
   private swivelled = false
-  private swivels = 0
   /** How many of this combo's landings have needed `BUFFER`. */
   private saves = 0
 
@@ -304,18 +303,17 @@ export class Sim {
   }
 
   /**
-   * What the combo is multiplied by: how many tricks are in it, with all its swivels as one and all its wallops as one.
-   * Both can be done over and over at no risk, so after the first they keep a combo open and pay, but do not build it.
+   * What the combo is multiplied by: how many tricks are in it, with all its wallops as one and a swivel as none. Both
+   * can be done over and over at no risk, so only the first of each holds a combo open, and neither can build one up.
    */
   get mult() {
     let n = 0
-    let links = 0
-    for (const { name } of this.combo) {
-      if (name === SWIVEL_NAME) links |= 1
-      else if (name === WALLOP_NAME) links |= 2
-      else n++
-    }
-    return n + (links & 1) + (links >> 1)
+    for (const { name } of this.combo) if (name !== SWIVEL_NAME && name !== WALLOP_NAME) n++
+    return n + (this.did(WALLOP_NAME) ? 1 : 0)
+  }
+
+  private did(name: string) {
+    return this.combo.some((e) => e.name === name)
   }
 
   comboTotal() {
@@ -348,13 +346,14 @@ export class Sim {
     this.events.push({ t: 'bank', pts, mult: this.mult, entries: this.combo })
     let gain = 0
     for (const name of new Set(this.combo.map((e) => plainName(e.name)))) {
+      if (name === SWIVEL_NAME) continue
       gain += this.lately.includes(name) ? STALE : FRESH
       this.lately = [...this.lately.filter((n) => n !== name), name].slice(-LATELY)
     }
     this.combo = []
     this.gapsDone.clear()
     this.manualN = 0
-    this.swivels = this.saves = 0
+    this.saves = 0
     this.landT = -1
     this.hype(gain * (this.stoked ? STOKED_GAIN : 1))
   }
@@ -737,8 +736,9 @@ export class Sim {
 
   /**
    * A swipe back the way it came, just as the board lands: it slides round half a turn and rolls on tail first (or nose
-   * first again), with the combo held open for whatever comes next. Once a landing. The outline is the same either way
-   * round, so the physics turns it at once and only what is drawn takes `SWIVEL` seconds over it.
+   * first again). Once a landing. The first in a combo holds it open for whatever comes next; any after that only turn the
+   * board. The outline is the same either way round, so the physics turns it at once and only what is drawn takes
+   * `SWIVEL` seconds over it.
    */
   private swivel(x: number, z: number): boolean {
     if (this.swivelled || this.landT < 0 || Math.abs(this.s) < 1 || Math.hypot(x, z) < 0.25) return false
@@ -750,9 +750,11 @@ export class Sim {
     this.turnT = SWIVEL
     this.turnDir = delta < 0 ? -1 : 1
     this.turnA = -this.turnDir * Math.PI
-    const on = this.park.solidAt(this.x, this.z)?.id ?? 'floor'
-    Object.assign(this.add(SWIVEL_NAME, 60), { from: on, to: on })
-    this.landT = SWIVEL_LINK * Math.pow(0.85, this.swivels++)
+    if (!this.did(SWIVEL_NAME)) {
+      const on = this.park.solidAt(this.x, this.z)?.id ?? 'floor'
+      Object.assign(this.add(SWIVEL_NAME, 30), { from: on, to: on })
+      this.landT = SWIVEL_LINK
+    }
     this.events.push({ t: 'swivel' })
     return true
   }
@@ -783,7 +785,7 @@ export class Sim {
     this.bumpT = 0
     this.bumpN.x = this.wallN.x
     this.bumpN.z = this.wallN.z
-    if (this.mode === 'ride' && this.landT >= 0) this.landT = Math.max(this.landT, WALL)
+    if (this.mode === 'ride' && this.landT >= 0 && !this.did(WALLOP_NAME)) this.landT = Math.max(this.landT, WALL)
   }
 
   /** Not with the thumb still pushing at what it bumped: that is a hop on to it. */
@@ -1246,7 +1248,7 @@ export class Sim {
     this.gapsDone.clear()
     this.manual = 0
     this.manualN = 0
-    this.swivels = this.saves = 0
+    this.saves = 0
     this.landT = -1
     this.stoke = 0
     this.stoked = false

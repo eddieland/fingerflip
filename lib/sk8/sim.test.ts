@@ -484,12 +484,12 @@ test('a swipe back as the board lands swivels it round, once a landing, and hold
   run(0.2)
   assert.equal(sim.turnA, 0)
   assert.equal(sim.score, 0)
-  // Popped again it is rolling tail first, and the next landing has a swivel of its own.
+  // Popped again it is rolling tail first, and the next landing can turn it again, for nothing.
   tap({ flick: 'l' })
   until({}, () => sim.mode === 'ride')
   tap({ sz: 1, kick: true })
   const entries = banked(sim)
-  assert.deepEqual(entries.map((e) => `${e.name}:${e.pts}`), ['Kickflip:100', 'Swivel:60', 'Fakie Kickflip:120', 'Swivel:40'])
+  assert.deepEqual(entries.map((e) => `${e.name}:${e.pts}`), ['Kickflip:100', 'Swivel:30', 'Fakie Kickflip:120'])
   assert.deepEqual([entries[1].from, entries[1].to], ['floor', 'floor'])
   assert.equal(log.filter((l) => l === 'swivel').length, 2)
 })
@@ -506,10 +506,10 @@ test('one landing has one swivel in it, however many swipes', () => {
   s.tap({ sz: 1, kick: true })
   assert.ok(s.sim.speed < 1)
   s.run(1)
-  assert.deepEqual(tricks(s.log), ['Kickflip:100', 'Swivel:60'])
+  assert.deepEqual(tricks(s.log), ['Kickflip:100', 'Swivel:30'])
 })
 
-test('each swivel of a combo holds it open for less, and the next combo starts afresh', () => {
+test('only the first swivel of a combo holds it open, and the next combo has a first of its own', () => {
   const s = session()
   s.sim.z = 11
   s.run(0.8, NORTH)
@@ -537,19 +537,20 @@ test('each swivel of a combo holds it open for less, and the next combo starts a
   swivel('l')
   const fresh = link()
   assert.ok(Math.abs(first - 0.4) < 0.02, `held for ${first}`)
-  assert.ok(Math.abs(second - 0.34) < 0.02, `then for ${second}`)
+  // No longer than a landing does.
+  assert.ok(second < 0.18, `then for ${second}`)
   assert.ok(Math.abs(fresh - first) < 0.01, `and in a new combo ${fresh}`)
 })
 
-test('only the first swivel and the first wallop of a combo multiply it', () => {
+test('only the first wallop of a combo multiplies it, and no swivel does', () => {
   const { sim } = session()
   const e = (name: string) => ({ name, pts: 10 })
-  sim.combo = [e('Kickflip'), e('Swivel'), e('Swivel'), e('Wallop'), e('Heelflip'), e('Wallop'), e('Swivel')]
-  assert.equal(sim.mult, 4)
-  assert.equal(sim.comboTotal(), 70 * 4)
+  sim.combo = [e('Kickflip'), e('Swivel'), e('Wallop'), e('Heelflip'), e('Wallop')]
+  assert.equal(sim.mult, 3)
+  assert.equal(sim.comboTotal(), 50 * 3)
   sim.settle()
   const [bank] = sim.events
-  assert.ok(bank.t === 'bank' && bank.mult === 4 && bank.pts === 280)
+  assert.ok(bank.t === 'bank' && bank.mult === 3 && bank.pts === 150)
 })
 
 test('with nothing to link, or too late, a swipe back is the brake it always was', () => {
@@ -649,6 +650,16 @@ test('a bump just after a landing holds the combo open long enough to pop off it
   run(0.2)
   tap({ flick: 'r' })
   assert.deepEqual(banked(sim).map((e) => e.name), ['Kickflip', 'Wallop', 'Fakie Heelflip'])
+})
+
+test('but not for a combo that has popped off a wall already', () => {
+  const { sim, log, run, tap, until } = session()
+  Object.assign(sim, { x: 17, z: 2.5, heading: -EAST, s: 3.2, combo: [{ name: 'Wallop', pts: 80 }] })
+  tap({ flick: 'l' })
+  until({}, () => log.includes('bonk'))
+  assert.ok(log.includes('land') && !log.some((l) => l.startsWith('bank')), log.join(' '))
+  run(0.2)
+  assert.equal(log.at(-1), 'bank:360')
 })
 
 test('a tap just before touchdown pops at touchdown; a hold let go there does not', () => {
@@ -815,16 +826,19 @@ test('a trick done another way is no news to the meter, and a combo fills it les
   assert.ok(on > 0 && on < one / 2, `${on} stoked, ${one} not`)
 })
 
-test('all eight flicks, and a swivel, are remembered: going round them again is no news', () => {
+test('all eight flicks are remembered: going round them again is no news, and a swivel never is', () => {
   const { sim } = session()
-  const names = [...Object.values(flickTricks).map((t) => t.name), 'Swivel']
-  const gains = [...names, ...names].map((name) => {
+  const names = Object.values(flickTricks).map((t) => t.name)
+  const gain = (...did: string[]) => {
     sim.stoke = 0
-    sim.combo = [{ name, pts: 10 }]
+    sim.combo = did.map((name) => ({ name, pts: 10 }))
     sim.settle()
     return sim.stoke
-  })
-  assert.ok(Math.max(...gains.slice(9)) < Math.min(...gains.slice(0, 9)) / 2)
+  }
+  const first = names.map((n) => gain(n, 'Swivel'))
+  const again = names.map((n) => gain(n, 'Swivel'))
+  assert.ok(Math.max(...first) < 0.11)
+  assert.ok(Math.max(...again) < Math.min(...first) / 2)
 })
 
 test('steady varied play is stoked for some of a session, not most of it', () => {

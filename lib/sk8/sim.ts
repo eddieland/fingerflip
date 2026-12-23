@@ -778,6 +778,8 @@ export class Sim {
     this.events.push({ t: 'pop' })
     this.takeoff(Math.sin(this.heading) * this.s, -Math.cos(this.heading) * this.s, this.stats.pop + Math.max(0, this.vyG), true)
     if (this.canWallop(inp)) this.wallop()
+    // Hopped on to it instead: the bump is done with, and a flick on the way over is only a flick.
+    this.bumpT = 9
   }
 
   private bump(speed: number) {

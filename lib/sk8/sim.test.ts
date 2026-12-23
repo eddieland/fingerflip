@@ -639,6 +639,17 @@ test('with the steering thumb still pushing at what it bumped, a tap is a hop on
   for (const { sim } of [s, air]) assert.ok(!sim.combo.some((e) => e.name === 'Wallop'))
 })
 
+test('nor does a flick with the thumb up on the way over, once it has hopped', () => {
+  const s = session()
+  Object.assign(s.sim, { x: 16.5, z: 2.5, heading: -EAST, s: 4 })
+  s.until({}, () => s.log.includes('bonk'))
+  s.tap({ sx: -1, release: true })
+  s.run(0.05)
+  s.tap({ flick: 'l' })
+  assert.equal(s.sim.trick?.name, 'Kickflip')
+  assert.ok(!s.sim.combo.some((e) => e.name === 'Wallop'))
+})
+
 test('a bump just after a landing holds the combo open long enough to pop off it', () => {
   const s = session()
   const { sim, log, run, tap, until } = s

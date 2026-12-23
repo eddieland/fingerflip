@@ -821,7 +821,7 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
             </div>
             <ul className="sk8-specials mt-2">
               {specials.map((s) => (
-                <li key={s.name} className="whitespace-nowrap">
+                <li key={s.name} className="min-[360px]:whitespace-nowrap">
                   <i>{s.keys.map((k) => ARROWS[k]).join("")}</i>
                   {s.name}
                   {s.big && "*"}

@@ -43,7 +43,7 @@ export function laminateTex(w: number, d: number) {
     tex(
       canvas(S, S, (c) => {
         const r = rng(740)
-        c.fillStyle = '#9bcdb8'
+        c.fillStyle = '#a5cdb6'
         c.fillRect(0, 0, S, S)
         // Fine grain first, then the chips: pale, dark, and a few of the colour the kitchen was in 1978.
         speckle(c, S, S, 4500, '#ffffff', 0.02, 0.07, 1, 2.4)
@@ -212,25 +212,10 @@ export function catTex() {
         c.lineTo(160 + x * 0.7, 74)
         c.stroke()
       }
-      for (const s of [-1, 1]) {
-        c.fillStyle = '#d8ff5a'
-        ellipse(c, 160 + s * 36, 108, 23, 25)
-        c.fill()
-        c.fillStyle = '#0c0f08'
-        ellipse(c, 160 + s * 36, 106, 14, 19)
-        c.fill()
-        c.fillStyle = '#fff'
-        ellipse(c, 160 + s * 36 - 5, 98, 5, 5)
-        c.fill()
-      }
-      c.fillStyle = '#ffd9c2'
-      ellipse(c, 160, 152, 30, 20)
-      c.fill()
-      c.fillStyle = '#c2455a'
-      ellipse(c, 160, 142, 8, 6)
-      c.fill()
       // Lit from the window's side, and darker the further down it goes.
       c.globalCompositeOperation = 'source-atop'
+      c.fillStyle = 'rgba(66,30,26,0.36)'
+      c.fillRect(0, 0, 320, 384)
       const warm = c.createLinearGradient(50, 60, 290, 170)
       warm.addColorStop(0, 'rgba(255,214,130,0.4)')
       warm.addColorStop(0.45, 'rgba(255,214,130,0)')
@@ -242,6 +227,24 @@ export function catTex() {
       low.addColorStop(1, 'rgba(14,12,40,0.7)')
       c.fillStyle = low
       c.fillRect(0, 0, 320, 384)
+      c.globalCompositeOperation = 'source-over'
+      for (const s of [-1, 1]) {
+        c.fillStyle = '#d8ff5a'
+        ellipse(c, 160 + s * 36, 108, 23, 25)
+        c.fill()
+        c.fillStyle = '#0c0f08'
+        ellipse(c, 160 + s * 36, 106, 14, 19)
+        c.fill()
+        c.fillStyle = '#fff'
+        ellipse(c, 160 + s * 36 - 5, 98, 5, 5)
+        c.fill()
+      }
+      c.fillStyle = '#b98f78'
+      ellipse(c, 160, 152, 30, 20)
+      c.fill()
+      c.fillStyle = '#8f3a42'
+      ellipse(c, 160, 142, 8, 6)
+      c.fill()
     }),
   )
 }
@@ -268,7 +271,7 @@ export function chopTex(F: Fonts) {
       }
       // From straight above, a slope is only told by its light: deep at the foot, pale at the lip.
       const up = c.createLinearGradient(0, 0, w, 0)
-      up.addColorStop(0, 'rgba(104,50,8,0.78)')
+      up.addColorStop(0, 'rgba(118,60,12,0.66)')
       up.addColorStop(0.45, 'rgba(150,84,20,0.34)')
       up.addColorStop(0.72, 'rgba(255,226,160,0.12)')
       up.addColorStop(1, 'rgba(255,240,196,0.8)')
@@ -462,8 +465,8 @@ export function trayTex(curve: boolean) {
       if (curve) {
         // The roll is shaded here, because light from one side alone leaves both ends looking flat.
         const g = c.createLinearGradient(0, 0, w, 0)
-        g.addColorStop(0, '#5d6873')
-        g.addColorStop(0.3, '#7f8b96')
+        g.addColorStop(0, '#76828d')
+        g.addColorStop(0.3, '#87939d')
         g.addColorStop(0.62, '#c3cad0')
         g.addColorStop(0.8, '#f1f3f2')
         g.addColorStop(0.86, '#d3d8dc')
@@ -476,29 +479,23 @@ export function trayTex(curve: boolean) {
         if (curve) c.fillRect(r() * w, 0, 0.6 + r() * 1.4, h)
         else c.fillRect(0, r() * h, w, 0.6 + r() * 1.4)
       }
-      // Baked on for good, in the corners and along the edges, where nobody scrubs.
+      // Scorched, faintly, and never across a seam, where half a mark would show.
       const spots = curve
         ? [
-            [46, 40, 30],
-            [96, 352, 24],
+            [150, 74, 44],
+            [128, 300, 34],
           ]
         : [
-            [30, 74, 40],
-            [352, 330, 34],
-            [345, 40, 20],
-            [28, 344, 22],
+            [84, 150, 52],
+            [306, 246, 44],
           ]
-      for (const [i, [x, y, R]] of spots.entries()) {
-        c.fillStyle = 'rgba(150,84,22,0.2)'
-        blob(c, x, y, R, R * 0.86, i + 4, 11, 0.12)
-        c.fill()
-        c.strokeStyle = 'rgba(122,60,12,0.75)'
-        c.lineWidth = 3.4
-        c.stroke()
-        c.strokeStyle = 'rgba(176,104,30,0.5)'
-        c.lineWidth = 1.6
-        blob(c, x + 2, y - 1, R * 0.7, R * 0.6, i + 9, 11, 0.14)
-        c.stroke()
+      for (const [x, y, R] of spots) {
+        const g = c.createRadialGradient(x, y, 0, x, y, R)
+        g.addColorStop(0, 'rgba(112,66,26,0.2)')
+        g.addColorStop(0.6, 'rgba(112,66,26,0.11)')
+        g.addColorStop(1, 'rgba(112,66,26,0)')
+        c.fillStyle = g
+        c.fillRect(x - R, y - R, R * 2, R * 2)
       }
       speckle(c, w, h, 26, '#5a2c0a', 0.4, 0.8, 7, 4)
       if (curve) {
@@ -914,29 +911,33 @@ export function hobTex(F: Fonts, rings: { x: number; y: number; r: number; on?: 
       c.beginPath()
       rr(c, 9, 9, W - 18, H - 18, 14)
       c.fill()
-      // The window, in the glass: hard-edged, and the same slant as its light on the counter.
+      // The window, in the glass: faint, and the same slant as its light on the counter.
       c.save()
       c.beginPath()
       rr(c, 9, 9, W - 18, H - 18, 14)
       c.clip()
       c.transform(1, 0.36, -0.18, 1, 0, 0)
-      for (const [x, y, w, h, a] of [
-        [0.16, 0.22, 0.2, 0.2, 0.2],
-        [0.38, 0.22, 0.2, 0.2, 0.2],
-        [0.16, 0.44, 0.2, 0.13, 0.16],
-        [0.38, 0.44, 0.2, 0.13, 0.16],
-        [0.92, 0.1, 0.07, 0.42, 0.16],
-      ]) {
-        c.fillStyle = `rgba(214,232,240,${a})`
-        c.fillRect(W * x, H * y, W * w, H * h)
-      }
+      for (const [x, y, w, h] of [
+        [0.54, 0.19, 0.15, 0.13],
+        [0.72, 0.19, 0.15, 0.13],
+        [0.54, 0.35, 0.15, 0.08],
+        [0.72, 0.35, 0.15, 0.08],
+      ])
+        for (const grow of [5, 2.5, 0]) {
+          c.fillStyle = 'rgba(206,226,238,0.045)'
+          c.fillRect(W * x - grow, H * y - grow, W * w + grow * 2, H * h + grow * 2)
+        }
       c.restore()
       for (const q of rings) {
         const x = q.x * P
         const y = q.y * P
         if (q.on) {
-          c.fillStyle = '#ff4208'
-          ellipse(c, x, y, q.r * P, q.r * P)
+          const g = c.createRadialGradient(x, y, q.r * P * 0.96, x, y, q.r * P * 1.2)
+          g.addColorStop(0, 'rgba(255,66,8,1)')
+          g.addColorStop(0.35, 'rgba(255,48,4,0.5)')
+          g.addColorStop(1, 'rgba(255,40,0,0)')
+          c.fillStyle = g
+          ellipse(c, x, y, q.r * P * 1.2, q.r * P * 1.2)
           c.fill()
         }
         c.strokeStyle = q.on ? '#ffb27a' : '#c3cad2'
@@ -1203,14 +1204,24 @@ export function ringTex() {
   return tex(
     canvas(192, 192, (c) => {
       c.clearRect(0, 0, 192, 192)
-      const r = rng(2)
-      for (let i = 0; i < 5; i++) {
-        c.strokeStyle = `rgba(84,40,8,${0.42 + r() * 0.3})`
-        c.lineWidth = 2 + r() * 5
-        c.beginPath()
-        c.arc(96 + r() * 3, 96 + r() * 3, 78 + r() * 5, r() * TAU, r() * TAU + 3 + r() * 3)
-        c.stroke()
-      }
+      // Half dried and half wiped: three runs of it that don't join up.
+      c.lineCap = 'round'
+      for (const [from, to, a] of [
+        [0.3, 2.5, 0.34],
+        [2.9, 4.3, 0.22],
+        [4.9, 5.9, 0.28],
+      ])
+        for (const [w, k] of [
+          [12, 0.45],
+          [6, 0.7],
+          [2.5, 1],
+        ]) {
+          c.strokeStyle = `rgba(150,96,44,${a * k})`
+          c.lineWidth = w
+          c.beginPath()
+          c.arc(96, 96, 76 + k * 3, from + k * 0.1, to - k * 0.14)
+          c.stroke()
+        }
     }),
   )
 }
@@ -1401,8 +1412,9 @@ export function homeworkTex(F: Fonts) {
       g.addColorStop(1, '#ff6a58')
       c.fillStyle = g
       c.fillRect(0, 0, w, h)
-      c.fillStyle = 'rgba(40,6,10,0.75)'
-      c.fillRect(0, 0, w, 20)
+      // Its spine, down one side.
+      c.fillStyle = 'rgba(90,10,18,0.45)'
+      c.fillRect(0, 0, w, 16)
       c.translate(w / 2, h / 2)
       c.rotate(Math.PI / 2)
       c.fillStyle = '#f6f0dc'
@@ -1486,6 +1498,23 @@ export function counterTex(feet: Foot[], X: number, Z: number, hob: { x: number;
       }
       band(0.1, 0.55, 0.5)
       band(0.04, 0.14, 0.8)
+      // And nothing under the things themselves, or it shows through where a ramp is thin and its foot looks like a step.
+      c.shadowColor = 'transparent'
+      c.shadowOffsetX = 0
+      c.globalCompositeOperation = 'destination-out'
+      for (const f of feet) {
+        if (f.a) continue
+        c.save()
+        c.translate((f.x + X) * P, (f.z + Z) * P)
+        c.rotate(-f.r)
+        if (f.round) ellipse(c, 0, 0, (f.w * P) / 2, (f.d * P) / 2)
+        else {
+          c.beginPath()
+          c.rect((-f.w * P) / 2, (-f.d * P) / 2, f.w * P, f.d * P)
+        }
+        c.fill()
+        c.restore()
+      }
       // Nothing under the tray's sheet, which lies lower than this does.
       for (const f of feet) if (f.hollow) c.clearRect((f.x - f.w / 2 + X) * P, (f.z - f.d / 2 + Z) * P, f.w * P, f.d * P)
     }),

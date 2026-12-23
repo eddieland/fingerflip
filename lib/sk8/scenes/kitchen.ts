@@ -458,9 +458,9 @@ export const kitchen: SceneDef = {
   light: {
     id: 'kitchen',
     sun: new THREE.Vector3(-0.74, 0.56, -0.36).normalize(),
-    color: '#ffd189',
+    color: '#ffce84',
     power: 5,
-    sky: '#74aaff',
+    sky: '#66a2ff',
     ground: '#44607c',
     fill: 0.45,
     env: 0.2,
@@ -470,7 +470,7 @@ export const kitchen: SceneDef = {
     cookie: `  float v = f.x + 8.0;
   float u = f.y - v * (L.z / L.x);
   float h = v * (L.y / -L.x);
-  float soft = 0.06 + v * 0.026;
+  float soft = 0.03 + v * 0.013;
   float cu = abs(mod(u + 1.0, 11.0) - 5.5);
   float win = 1.0 - smoothstep(4.3 - soft, 4.3 + soft, cu);
   float bu = abs(mod(cu, 2.9) - 1.45);
@@ -626,9 +626,9 @@ export const kitchen: SceneDef = {
     k.add(lino, true, false)
     k.add(cat, true, false)
     const stool = bake([
-      { g: can(1.7, 0.3, 24), color: '#a3131f', at: [0, 0, 0] },
-      { g: ring(1.7, 0.09, 24), color: '#c7ced5', at: [0, -0.1, 0] },
-      { g: can(0.09, 0.02, 10), color: '#5e0a12', at: [0, 0.155, 0] },
+      { g: can(1.7, 0.3, 24), color: '#5f1c18', at: [0, 0, 0] },
+      { g: ring(1.7, 0.09, 24), color: '#85817c', at: [0, -0.1, 0] },
+      { g: can(0.09, 0.02, 10), color: '#3a100e', at: [0, 0.155, 0] },
       // Its legs, splayed, which is how you can tell how far down the floor is.
       ...[0.6, 2.5, 3.8, 5.6].map((a) => {
         const fall = DROP - 2.4
@@ -675,11 +675,11 @@ export const kitchen: SceneDef = {
     k.add(glow, true, false)
 
     // ---- where everything stands on the counter ----
-    const feet: A.Foot[] = k.park.solids.filter((s) => s.id !== 'kettle').map((s) => ({ x: s.x, z: s.z, w: s.w, d: s.d, r: s.r, round: s.shape === 'cyl' }))
+    const feet: A.Foot[] = k.park.solids.filter((s) => s.look !== 'kettle' && s.look !== 'gable').map((s) => ({ x: s.x, z: s.z, w: s.w, d: s.d, r: s.r, round: s.shape === 'cyl' }))
     for (const r of k.park.rails) if (r.look !== 'edge') feet.push({ x: (r.ax + r.bx) / 2, z: (r.az + r.bz) / 2, w: r.len, d: (r.wide ?? 0.1) * 0.7, r: Math.atan2(-(r.bz - r.az), r.bx - r.ax), a: 0.6 })
     // The tray, the tiles behind and at the far end, and the gap down the side of the fridge.
     feet.push({ x: a.x, z: (a.z + b.z) / 2, w: a.d, d: long, r: 0, hollow: true }, { x: -room.x - 0.5, z: 0, w: 1, d: room.z * 2, r: 0 }, { x: 0, z: -room.z - 0.5, w: room.x * 2, d: 1, r: 0 }, { x: 0, z: room.z + 0.5, w: room.x * 2, d: 1.1, r: 0 })
-    const marks = k.flat(A.counterTex(feet, room.x, room.z, HOB), 0, 0, 0, room.x * 2, room.z * 2, { roughness: 0.4, alphaTest: 0.004, depthWrite: false })
+    const marks = k.flat(A.counterTex(feet, room.x, room.z, HOB), 0, 0, 0, room.x * 2, room.z * 2, { roughness: 0.4, alphaTest: 0.004, depthWrite: false, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
     // Under every other thing that lies on it.
     marks.renderOrder = -1
 

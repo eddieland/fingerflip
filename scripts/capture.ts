@@ -44,7 +44,7 @@ const PHONE: View = { name: "phone", context: { viewport: { width: 390, height: 
 type Counters = { calls: number; triangles: number; points: number; geometries: number; textures: number }
 type Sk8State = { x: number; z: number; mode: string; speed: number; score: number; grind: string | null; grindPts: number }
 type Sk8Window = {
-  sk8?: { counters(): Counters; state(): Sk8State; place(x: number, z: number, heading: number): void; boardOnScreen(): { x: number; y: number } }
+  sk8?: { counters(): Counters; state(): Sk8State; place(x: number, z: number, heading: number): void; hype(): void; boardOnScreen(): { x: number; y: number } }
 }
 
 type Shot = {
@@ -112,7 +112,7 @@ const shots: Shot[] = [
   },
   {
     // The `?hand` pilot: one finger drags the board and lets go, then two land on it and lift together for an ollie,
-    // banked for 25.
+    // banked.
     name: "hand",
     path: "/?hq&hand",
     views: [PHONE],
@@ -161,7 +161,8 @@ const shots: Shot[] = [
         2,
       )
       await wait("an ollie from two fingers", "window.sk8.state().mode === 'air'")
-      await wait("the ollie banked", "window.sk8.state().score === 25")
+      // Dragged side on, the board turns whichever end is nearer to lead: 25 nose first, 30 for a Fakie Ollie.
+      await wait("the ollie banked", "[25, 30].includes(window.sk8.state().score)")
     },
   },
   {
@@ -185,6 +186,39 @@ const shots: Shot[] = [
       await wait("a grind that has paid more than it starts at", "window.sk8.state().grindPts > 120")
       // Pushing up the screen into the lock makes it a Nosegrind.
       await wait("the HUD showing the grind", `/^Nosegrind \\+\\d+$/.test(document.querySelector(".sk8-grind[data-on='1']")?.textContent ?? "")`)
+    },
+  },
+  {
+    // A special from the keyboard: stoked by hand (banking enough combos would take a minute), then two flicks one after
+    // the other off the floor. It has to bank for what it pays. The name on the HUD is held still for the photograph.
+    name: "special",
+    path: "/?hq",
+    views: [PHONE],
+    async act(page) {
+      const wait = waiter(page)
+      await page.getByRole("button", { name: "Drop in" }).click()
+      await page.keyboard.down("w")
+      await wait("rolling", "window.sk8.state().speed > 3")
+      await page.evaluate(() => (window as unknown as Sk8Window).sk8!.hype())
+      await wait("the meter saying so", `/STOKED/.test(document.querySelector(".sk8-stoke[data-on='1']")?.textContent ?? "")`)
+      // The two keys go down with no frame between them to miss: the controls hand the flicks over one at a time.
+      await page.keyboard.press("j")
+      await page.keyboard.press("l")
+      await page.keyboard.up("w")
+      await wait(
+        "a Thumb War on the HUD",
+        `(() => {
+          const el = document.querySelector(".sk8-popup[data-special='1']")
+          if (!/^Thumb War \\+600$/.test(el?.textContent ?? "")) return false
+          for (const a of el.getAnimations()) {
+            a.pause()
+            a.currentTime = 400
+          }
+          return true
+        })()`,
+      )
+      await wait("the special banked", "window.sk8.state().score === 600")
+      await wait("its goal done", "window.sk8.state().goals.includes('special')")
     },
   },
 ]

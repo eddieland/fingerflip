@@ -3,6 +3,7 @@
 // litter to clear.
 
 import { E, N, rail, S, W } from '../park'
+import { specials } from '../tricks'
 import type { Place } from './types'
 
 export const bedroom: Place = {
@@ -89,10 +90,11 @@ export const bedroom: Place = {
     { id: 'score-1', t: 'score', pts: 3_000, text: 'Score 3,000' },
     { id: 'score-2', t: 'score', pts: 20_000, text: 'Score 20,000' },
     { id: 'combo', t: 'combo', pts: 5_000, text: 'Land a 5,000 point combo' },
+    { id: 'special', t: 'special', text: 'Get stoked and land a special' },
     { id: 'items', t: 'items', text: 'Find your 5 lost marbles' },
     { id: 'stairs', t: 'gap', name: 'Book Stairs', text: 'Clear the Book Stairs' },
     { id: 'rail', t: 'grind', secs: 0.4, on: ['handrail'], text: 'Grind the ruler down the book stairs' },
-    { id: 'pizza', t: 'trick', names: ['Kickflip', 'Heelflip', 'Varial Kickflip', 'Varial Heelflip', '360 Flip', 'Hardflip'], on: ['pizza'], text: 'Flip on to, or off, the pizza box' },
+    { id: 'pizza', t: 'trick', names: ['Kickflip', 'Heelflip', 'Varial Kickflip', 'Varial Heelflip', '360 Flip', 'Hardflip', ...specials.map((s) => s.name)], on: ['pizza'], text: 'Flip on to, or off, the pizza box' },
     { id: 'yard', t: 'grind', secs: 1.5, on: ['yardstick'], text: 'Grind the yardstick for 1.5 seconds' },
     { id: 'secret', t: 'secret', text: 'Take the little board up on the big one' },
   ],

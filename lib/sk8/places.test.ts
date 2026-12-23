@@ -7,6 +7,7 @@ import { reach } from '@/scripts/bot'
 import { buildPark, covers } from './park'
 import { places } from './places'
 import { afterGoal, afterSession, freshSave, isOpen, loadSave, storeSave } from './progress'
+import { isSpecial } from './tricks'
 
 /** Gaps that want a better board than the first: something to save up for, so no goal may ask for one. Each with the number of a try that makes it. */
 const LATER: Record<string, number> = { 'Can Opener': 573 }
@@ -41,6 +42,7 @@ for (const p of places) {
     for (const g of p.goals) {
       if ('on' in g) known(g.on)
       if (g.t === 'gap') assert.ok(gaps.includes(g.name) && !(g.name in LATER), `no gap called ${g.name}, or not on the first board`)
+      if (g.t === 'special') assert.ok(!g.name || isSpecial(g.name), `no special called ${g.name}`)
       if (g.t === 'trick') assert.ok(g.names.length > 0 && g.names.every((n) => n.trim() === n))
     }
     assert.equal(p.goals.filter((g) => g.t === 'items').length, 1)

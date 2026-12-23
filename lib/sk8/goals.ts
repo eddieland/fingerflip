@@ -6,17 +6,20 @@
 import { covers } from './park'
 import type { Place } from './places'
 import type { ComboEntry, Sim, SimEvent } from './sim'
+import { countsAs, isSpecial } from './tricks'
 
 export type Goal = { id: string; text: string } & (
   | { t: 'score'; pts: number }
   /** One combo banked for this much. */
   | { t: 'combo'; pts: number }
-  /** One combo with this many tricks in it. */
+  /** One combo multiplied by this much: this many tricks in it (all its wallops are one, and a swivel is none). */
   | { t: 'mult'; n: number }
   /** Land a named gap. */
   | { t: 'gap'; name: string }
-  /** Land one of these, `n` times in a session (once, unless it says), leaving from or coming down on one of `on` if it names any. */
+  /** Land one of these (fakie, doubled, off a rail or stoked all count: see `countsAs`), `n` times in a session (once, unless it says), leaving from or coming down on one of `on` if it names any. */
   | { t: 'trick'; names: string[]; n?: number; on?: string[] }
+  /** Land a special: any, or the one named. */
+  | { t: 'special'; name?: string }
   /** Hold one grind this long, on one of `on` if it names any. */
   | { t: 'grind'; secs: number; on?: string[] }
   /** Hold one manual this long, on one of `on` if it names any. */
@@ -84,14 +87,14 @@ export class Goals {
     out.push({ t: 'goal', goal })
   }
 
-  private bank(sim: Sim, { pts, entries }: { pts: number; entries: ComboEntry[] }, out: GoalEvent[]) {
+  private bank(sim: Sim, { pts, mult, entries }: { pts: number; mult: number; entries: ComboEntry[] }, out: GoalEvent[]) {
     for (const goal of this.place.goals) {
       if (this.done.has(goal.id)) continue
-      if (this.met(goal, sim.score, pts, entries)) this.mark(goal, out)
+      if (this.met(goal, sim.score, pts, mult, entries)) this.mark(goal, out)
     }
   }
 
-  private met(g: Goal, score: number, pts: number, entries: ComboEntry[]): boolean {
+  private met(g: Goal, score: number, pts: number, mult: number, entries: ComboEntry[]): boolean {
     const at = (e: ComboEntry, on?: string[]) => !on || (!!e.from && covers(on, e.from)) || (!!e.to && covers(on, e.to))
     switch (g.t) {
       case 'score':
@@ -99,14 +102,17 @@ export class Goals {
       case 'combo':
         return pts >= g.pts
       case 'mult':
-        return entries.length >= g.n
+        return mult >= g.n
       case 'gap':
         return entries.some((e) => e.name === g.name)
       case 'trick': {
-        const n = (this.tally.get(g.id) ?? 0) + entries.filter((e) => g.names.includes(e.name) && at(e, g.on)).length
+        let n = this.tally.get(g.id) ?? 0
+        for (const e of entries) if (at(e, g.on)) n += Math.max(...g.names.map((want) => countsAs(e.name, want)))
         this.tally.set(g.id, n)
         return n >= (g.n ?? 1)
       }
+      case 'special':
+        return entries.some((e) => (g.name ? e.name === g.name : isSpecial(e.name)))
       case 'grind':
         return entries.some((e) => e.held === 'grind' && e.secs! >= g.secs && at(e, g.on))
       case 'manual':

@@ -20,7 +20,7 @@
 // finger that is still on the glass.
 
 import type { Input } from './sim'
-import type { Flick } from './tricks'
+import { flickAt, type Flick } from './tricks'
 
 /** A point on the screen, in CSS pixels, to where it is on the floor. */
 export type Project = (px: number, py: number) => { x: number; z: number }
@@ -37,8 +37,6 @@ const FLICK = 7
 const TOGETHER = 200
 /** Fingers closer together than this do not say which way the board points. */
 const SPREAD = 0.25
-
-const SECTORS: Flick[] = ['r', 'dr', 'd', 'dl', 'l', 'ul', 'u', 'ur']
 
 type Finger = { trail: { t: number; px: number; py: number }[]; armed: boolean }
 
@@ -161,5 +159,5 @@ export function flickFor(vx: number, vz: number, heading: number): Flick {
   const fz = -Math.cos(heading)
   const along = vx * fx + vz * fz
   const across = vx * -fz + vz * fx
-  return SECTORS[(Math.round(Math.atan2(-along, across) / (Math.PI / 4)) + 8) % 8]
+  return flickAt(Math.atan2(-along, across))
 }

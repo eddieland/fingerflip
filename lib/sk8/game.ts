@@ -35,6 +35,9 @@ export type Hud = {
   grind: string
   /** In the air over a rail with the trick thumb up: tell them to hold it. */
   hold: boolean
+  /** The stoke meter, 0 to 1, and whether it has filled (specials are on until it runs out). */
+  stoke: number
+  stoked: boolean
   overtime: boolean
 }
 
@@ -45,6 +48,7 @@ export type GameEvents = {
   hud(h: Hud): void
   trick(name: string, pts: number): void
   bank(pts: number, mult: number): void
+  stoked(): void
   /** `fell`: off the edge of the place. */
   bail(lost: number, fell: boolean): void
   goal(g: Goal): void
@@ -114,7 +118,7 @@ export class Game {
   private low = false
   private still: boolean
   private fixed = false
-  private hud: Hud = { score: 0, time: SESSION_SECONDS, combo: '', comboPts: 0, mult: 0, meter: -1, grind: '', hold: false, overtime: false }
+  private hud: Hud = { score: 0, time: SESSION_SECONDS, combo: '', comboPts: 0, mult: 0, meter: -1, grind: '', hold: false, stoke: 0, stoked: false, overtime: false }
   /** Where each place the board bears on the rail was last frame (for the line it scorches along it), and how many grinds there have been. */
   private scraped: { x: number; y: number; z: number }[] = []
   private grinds = 0
@@ -239,13 +243,18 @@ export class Game {
 
   /** Where the board is and what it has scored, for a script driving a session. */
   state() {
-    const { x, z, y, mode, speed, score, grindPts } = this.sim
-    return { place: this.spot.id, x, z, y, mode, speed, score, grind: this.sim.grind?.name ?? null, grindPts, items: this.goals.got.filter(Boolean).length, goals: this.fresh.map((g) => g.id) }
+    const { x, z, y, mode, speed, score, grindPts, stoked } = this.sim
+    return { place: this.spot.id, x, z, y, mode, speed, score, stoked, grind: this.sim.grind?.name ?? null, grindPts, items: this.goals.got.filter(Boolean).length, goals: this.fresh.map((g) => g.id) }
   }
 
   /** Stand the board somewhere, still, for a script driving a session to start from. */
   place(x: number, z: number, heading: number) {
     Object.assign(this.sim, { x, z, heading, y: this.park.heightAt(x, z), s: 0 })
+  }
+
+  /** Fill the stoke meter, for a script that wants a special. */
+  hype() {
+    this.sim.hype(1)
   }
 
   // ---- what the shell asks for ----
@@ -329,6 +338,7 @@ export class Game {
 
   private play(dt: number) {
     const sim = this.sim
+    this.controls.corners = sim.stoked
     const keys = this.controls.read()
     // The keyboard still drives the board in the `?hand` pilot, when it is being used.
     const typed = keys.sx || keys.sz || keys.hold || keys.flick || keys.release || keys.kick
@@ -359,6 +369,8 @@ export class Game {
           break
         case 'trick':
           this.audio.tick(sim.combo.length - 1)
+          // A second flip renames the first ("Double Kickflip"): the list has to be written again.
+          this.comboSeen = -1
           this.events.trick(e.name, e.pts)
           break
         case 'bank':
@@ -379,6 +391,26 @@ export class Game {
             this.burst(this.scraped, 10, 0.7)
             this.scraped.length = 0
           }
+          break
+        case 'stoked':
+          this.audio.stoked()
+          this.burst([{ x: sim.x, y: sim.y + 0.1, z: sim.z }], 40, 1)
+          this.shake = Math.max(this.shake, 0.08)
+          this.post.punch = Math.max(this.post.punch, 0.6)
+          this.buzz(60)
+          this.events.stoked()
+          break
+        case 'special':
+          this.audio.special()
+          this.burst([{ x: sim.x, y: sim.y + 0.1, z: sim.z }], 18, 0.8)
+          this.shake = Math.max(this.shake, 0.05)
+          this.post.punch = Math.max(this.post.punch, 0.5)
+          this.buzz(25)
+          break
+        case 'swivel':
+          this.audio.swivel()
+          this.puff(8, 0.8)
+          this.buzz(12)
           break
         case 'kick':
           this.audio.kick()
@@ -417,7 +449,7 @@ export class Game {
     h.score = sim.score
     h.time = Math.max(0, this.time)
     h.overtime = this.time <= 0
-    h.mult = sim.combo.length
+    h.mult = sim.mult
     if (sim.combo.length !== this.comboSeen) {
       this.comboSeen = sim.combo.length
       h.combo = sim.combo.map((c) => c.name).join(' + ')
@@ -427,6 +459,8 @@ export class Game {
     h.comboPts = pts
     h.meter = sim.manual ? sim.manualT / sim.manualLimit : -1
     h.grind = sim.mode === 'grind' && sim.grind ? `${sim.grind.name} +${sim.grindPts}` : ''
+    h.stoke = sim.stoke
+    h.stoked = sim.stoked
     h.hold = sim.railNear && this.grinds < HOLD_HINTS
     this.events.hud(h)
   }
@@ -578,8 +612,8 @@ export class Game {
       lift = Math.sin(Math.min(1, (sim.bailT - TUMBLE) / (BAIL - TUMBLE)) * Math.PI) * 0.35
     }
     p.position.set(sim.x, sim.y + 0.11 + lift, sim.z)
-    p.rotation.set(pitch, -(sim.heading + sim.shuvA + ty), -(sim.roll + sim.lean) + sim.flipA + tx)
-    this.fingers.pose(sim.x, p.position.y, sim.z, sim.heading, sim.pitch, -(sim.roll + sim.lean), this.fingerTips(), dt, sim.mode === 'bail' ? 12 : 28)
+    p.rotation.set(pitch, -(sim.heading + sim.turnA + sim.shuvA + ty), -(sim.roll + sim.lean) + sim.flipA + tx)
+    this.fingers.pose(sim.x, p.position.y, sim.z, sim.heading + sim.turnA, sim.pitch, -(sim.roll + sim.lean), this.fingerTips(), dt, sim.mode === 'bail' ? 12 : 28)
     if (sim.mode === 'ride') this.wheel += (sim.s / 0.045) * dt
     else if (sim.mode === 'air') this.wheel += sim.lead * (sim.speed / 0.045) * dt * 0.6
     this.board.spin(this.wheel)

@@ -443,6 +443,12 @@ html:has(.sk8) body {
   background: rgb(var(--sk-slime-rgb));
 }
 
+.sk8-note[data-kind="stoked"] {
+  width: max-content;
+  color: #fff;
+  background: rgb(var(--sk-blood-rgb));
+}
+
 .sk8-note-in {
   animation: sk8-note 2.6s both;
 }
@@ -539,6 +545,53 @@ html:has(.sk8) body {
 
 .sk8-hint + .sk8-hint {
   transform: rotate(2.5deg);
+}
+
+/* The stoke meter, under the score: a strip of tape coloured in, and on fire once it is full. */
+.sk8-stoke {
+  position: relative;
+  width: 6.2rem;
+  height: 1rem;
+  margin-top: 0.35rem;
+  overflow: hidden;
+  background: rgb(var(--sk-ink-rgb) / 0.75);
+  border: 2px solid rgb(var(--sk-ink-rgb));
+  outline: 1px solid rgb(var(--sk-paper-rgb) / 0.6);
+  transform: rotate(-1deg);
+}
+
+.sk8-stoke span {
+  position: absolute;
+  inset: 0;
+  font-size: 14px;
+  line-height: 0.75rem;
+  text-align: center;
+  color: #fff;
+}
+
+.sk8-stoke-fill {
+  height: 100%;
+  background: rgb(var(--sk-flame-rgb));
+  transform-origin: left;
+}
+
+.sk8-stoke[data-on="1"] {
+  outline: 2px solid rgb(var(--sk-tape-rgb));
+}
+
+.sk8-stoke[data-on="1"] .sk8-stoke-fill {
+  background: repeating-linear-gradient(-60deg, rgb(var(--sk-blood-rgb)) 0 8px, rgb(var(--sk-flame-rgb)) 8px 16px);
+}
+
+.sk8-stoke[data-on="1"] span {
+  color: rgb(var(--sk-tape-rgb));
+  -webkit-text-stroke: 4px rgb(var(--sk-ink-rgb));
+  paint-order: stroke fill;
+}
+
+.sk8-popup[data-special="1"] {
+  color: rgb(var(--sk-tape-rgb));
+  font-size: clamp(28px, 8.4vw, 54px);
 }
 
 /* The grind being ridden, its points running up, shaking like the board on the rail. */
@@ -829,6 +882,25 @@ html:has(.sk8) body {
   font-size: 18px;
   font-style: normal;
   line-height: 1;
+}
+
+/* The specials: the two flicks, and the name. */
+.sk8-specials {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px 10px;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.sk8-specials i {
+  display: inline-block;
+  width: 2.6em;
+  /* Neither of the page's fonts has all eight arrows: one that does, so that a pair of them matches. */
+  font-family: system-ui, sans-serif;
+  font-weight: 700;
+  font-style: normal;
+  color: rgb(var(--sk-blood-rgb));
 }
 
 .sk8-stamp-still {

@@ -8,7 +8,8 @@ import { test } from 'node:test'
 import { buildPark } from './park'
 import { bedroom } from './places/bedroom'
 import { freshSave, statsFor } from './progress'
-import { Sim, type Input } from './sim'
+import { Sim, type ComboEntry, type Input } from './sim'
+import { specials, type Flick } from './tricks'
 
 const { heightAt, room: ROOM, solids } = buildPark(bedroom)
 
@@ -21,8 +22,8 @@ const NORTH = { sz: -1 }
 const RIGHT = { sx: 1 }
 
 /** A sim on the stock board, with a log of what it reported: tricks as "Kickflip:100", banks as "bank:330". */
-function session(seed?: number) {
-  const sim = new Sim(statsFor(freshSave().equipped), seed)
+function session(seed?: number, equipped = freshSave().equipped) {
+  const sim = new Sim(statsFor(equipped), seed)
   const log: string[] = []
   const step = (inp: Partial<Input>) => {
     sim.step(DT, { ...IDLE, ...inp })
@@ -377,6 +378,340 @@ test('the board stays in the room', () => {
   }
 })
 
+// ---- names, links, stoke ----
+
+/** The best board the shop sells: its pop has time for more. */
+const BEST = { deck: 'deck-holo', wheels: 'wheels-gold', trucks: 'trucks-gold', grip: 'grip-bolt' }
+
+/** Step until something banks, and hand over what was in it. */
+function banked(sim: Sim, inp: Partial<Input> = {}): ComboEntry[] {
+  for (let i = 0; i < 1200; i++) {
+    sim.step(DT, { ...IDLE, ...inp })
+    for (const e of sim.events) if (e.t === 'bank') return e.entries
+    sim.events.length = 0
+  }
+  throw new Error('nothing banked')
+}
+
+/** Pop with this, then run until the board is this many seconds from the ground (the floor is flat where it is). */
+function falling(s: ReturnType<typeof session>, inp: Partial<Input>, before: number) {
+  s.run(1, NORTH)
+  s.tap({ ...NORTH, ...inp })
+  s.until(NORTH, () => s.sim.mode === 'air' && s.sim.vy < 0 && s.sim.y + s.sim.vy * before - 8 * before * before <= 0)
+}
+
+test('rolling tail first makes a trick fakie, for a fifth more', () => {
+  for (const [inp, want] of [
+    [{ flick: 'l' }, 'Fakie Kickflip:120'],
+    [{ release: true }, 'Fakie Ollie:30'],
+  ] as const) {
+    const { sim, log, run, tap } = session()
+    sim.s = -4
+    tap(inp)
+    run(1.2)
+    assert.deepEqual(tricks(log), [want])
+  }
+})
+
+test('the same flick again in one air is one trick, a double, in place of the single', () => {
+  const { sim, run, tap } = session(1, BEST)
+  run(1, NORTH)
+  tap({ flick: 'l' })
+  run(0.1)
+  tap({ flick: 'l' })
+  const [double, ...rest] = banked(sim)
+  assert.deepEqual(rest, [])
+  assert.deepEqual(double, { name: 'Double Kickflip', pts: 350, from: 'floor', to: 'floor' })
+  assert.equal(sim.score, 350)
+})
+
+test('three the same are a triple, and a different one still chains', () => {
+  const { sim, log, run, tap } = session()
+  Object.assign(sim, { mode: 'air', y: 24, vy: 6 })
+  for (const flick of ['r', 'r', 'r', 'd', 'd'] as const) {
+    tap({ flick })
+    run(0.41)
+  }
+  run(1.5)
+  assert.deepEqual(tricks(log), ['Heelflip:100', 'Double Heelflip:350', 'Triple Heelflip:700', 'Pop Shove-it:90', 'Double Pop Shove-it:315'])
+  assert.equal(sim.score, (700 + 315) * 2)
+})
+
+test('two kickflips with a landing between them are two tricks', () => {
+  const { log, run, tap, until } = session()
+  run(1, NORTH)
+  tap({ flick: 'l' })
+  until({}, () => log.includes('land'))
+  tap({ flick: 'l' })
+  run(1.5)
+  assert.equal(log.at(-1), 'bank:330')
+})
+
+test('a flip out of a grind says so and pays half as much again', () => {
+  const { sim, tap } = ollieAtRuler(true)
+  assert.equal(sim.mode, 'grind')
+  tap({ hold: true, flick: 'r' })
+  const [grind, flip] = banked(sim)
+  assert.equal(grind.held, 'grind')
+  assert.deepEqual(flip, { name: 'Heelflip Out', pts: 150, from: 'ruler-e', to: 'floor' })
+})
+
+test('a swipe back as the board lands swivels it round, once a landing, and holds the combo open', () => {
+  const s = session()
+  const { sim, log, run, tap, until } = s
+  run(1, NORTH)
+  tap({ flick: 'l' })
+  until({}, () => log.includes('land'))
+  const speed = sim.s
+  tap({ sz: 1, kick: true })
+  assert.ok(Math.abs(wrapTo(sim.heading - Math.PI)) < 0.01, `facing ${sim.heading}`)
+  assert.ok(sim.s < -speed * 0.85, `rolling at ${sim.s}`)
+  assert.ok(Math.abs(Math.abs(sim.turnA) - Math.PI) < 0.1, 'it is drawn where it was')
+  // The thumb comes back up over a few frames, and does not brake it; a bank would have come by now.
+  run(0.1, { sz: 1, kick: true })
+  assert.ok(sim.s < -speed * 0.8, `braked to ${sim.s}`)
+  run(0.2)
+  assert.equal(sim.turnA, 0)
+  assert.equal(sim.score, 0)
+  // Popped again it is rolling tail first, and the next landing has a swivel of its own.
+  tap({ flick: 'l' })
+  until({}, () => sim.mode === 'ride')
+  tap({ sz: 1, kick: true })
+  const entries = banked(sim)
+  assert.deepEqual(entries.map((e) => `${e.name}:${e.pts}`), ['Kickflip:100', 'Swivel:60', 'Fakie Kickflip:120', 'Swivel:40'])
+  assert.deepEqual([entries[1].from, entries[1].to], ['floor', 'floor'])
+  assert.equal(log.filter((l) => l === 'swivel').length, 2)
+})
+
+test('with nothing to link, or too late, a swipe back is the brake it always was', () => {
+  const { sim, log, run, tap, until } = session()
+  run(1, NORTH)
+  tap({ flick: 'l' })
+  until({}, () => log.includes('bank:100'))
+  tap({ sz: 1, kick: true })
+  assert.ok(sim.speed < 1)
+  assert.ok(!log.includes('swivel'))
+})
+
+test('a tap just after bumping a wall pops off it, on the ground', () => {
+  const s = session()
+  const { sim, log, run, tap, until } = s
+  Object.assign(sim, { x: 16.5, z: 2.5, heading: -EAST, s: 4 })
+  until({}, () => log.includes('bonk'))
+  run(0.1)
+  tap({ release: true })
+  assert.ok(sim.vx > 2, `thrown out at ${sim.vx}`)
+  assert.deepEqual(banked(sim), [{ name: 'Wallop', pts: 80, from: 'floor', to: 'floor' }])
+  // Left longer than that, it is only an ollie.
+  const late = session()
+  Object.assign(late.sim, { x: 16.5, z: 2.5, heading: -EAST, s: 4 })
+  late.until({}, () => late.log.includes('bonk'))
+  late.run(0.3)
+  late.tap({ release: true })
+  late.run(1)
+  assert.deepEqual(tricks(late.log), ['Fakie Ollie:30'].slice(0, tricks(late.log).length))
+  assert.ok(!late.log.some((l) => l.startsWith('Wallop')))
+})
+
+test('and in the air, once an air, whether the tap comes just before the bump or just after', () => {
+  for (const early of [true, false]) {
+    const s = session()
+    const { sim, log, run, tap, until } = s
+    // At the room's east wall, well up.
+    Object.assign(sim, { mode: 'air', x: 16.6, z: -4, y: 1.4, heading: EAST, vx: 4 })
+    if (early) {
+      until({}, () => sim.x > 17.2)
+      tap({ release: true })
+      until({}, () => log.includes('bonk'))
+    } else {
+      until({}, () => log.includes('bonk'))
+      run(0.1)
+      tap({ release: true })
+    }
+    run(0.04)
+    assert.ok(sim.vy > 2.5 && sim.vx < -2, `${early}: ${sim.vx}, ${sim.vy}`)
+    tap({ release: true })
+    run(1.5)
+    assert.deepEqual(tricks(log), ['Wallop:80'], `${early}`)
+  }
+})
+
+test('a bump just after a landing holds the combo open long enough to pop off it', () => {
+  const s = session()
+  const { sim, log, run, tap, until } = s
+  // Down off a kickflip a little short of the pizza box.
+  Object.assign(sim, { x: 17, z: 2.5, heading: -EAST, s: 3.2 })
+  tap({ flick: 'l' })
+  until({}, () => log.includes('bonk'))
+  assert.ok(log.includes('land') && !log.some((l) => l.startsWith('bank')), log.join(' '))
+  run(0.2)
+  tap({ flick: 'r' })
+  assert.deepEqual(banked(sim).map((e) => e.name), ['Kickflip', 'Wallop', 'Fakie Heelflip'])
+})
+
+test('a tap just before touchdown pops at touchdown; a hold let go there does not', () => {
+  const s = session()
+  falling(s, { flick: 'l' }, 0.07)
+  s.tap({ ...NORTH, release: true })
+  s.until(NORTH, () => s.log.includes('land'))
+  assert.equal(s.sim.mode, 'air')
+  assert.ok(s.sim.vy > 4)
+  const held = session()
+  held.run(1, NORTH)
+  held.tap({ ...NORTH, flick: 'l' })
+  held.run(0.15, NORTH)
+  held.until({ ...NORTH, hold: true }, () => held.sim.vy < 0 && held.sim.y < 0.25)
+  held.tap({ ...NORTH, release: true })
+  held.run(1, NORTH)
+  assert.equal(held.log.at(-1), 'bank:100')
+})
+
+test('a flick just before touchdown carries on into the next air; one before that is still a bail', () => {
+  const s = session()
+  falling(s, { release: true }, 0.07)
+  s.tap({ ...NORTH, flick: 'l' })
+  s.until(NORTH, () => s.log.includes('land'))
+  assert.equal(s.sim.mode, 'air')
+  assert.equal(s.sim.trick?.name, 'Kickflip')
+  assert.ok(s.sim.flipA > 0.5, 'it goes on from where it had got to')
+  s.run(1.5)
+  assert.deepEqual(tricks(s.log), ['Ollie:25', 'Kickflip:100'])
+  assert.equal(s.log.at(-1), 'bank:250')
+  const early = session()
+  falling(early, { release: true }, 0.15)
+  early.tap({ ...NORTH, flick: 'l' })
+  early.run(0.4)
+  assert.ok(early.log.includes('bail'))
+})
+
+test('a flick waiting behind a trick when the board lands is not left over for the next air', () => {
+  const s = session()
+  s.run(1, NORTH)
+  s.tap({ release: true })
+  s.run(0.08)
+  // Far enough round to land by touchdown, but not done.
+  s.tap({ flick: 'ul' })
+  s.run(0.2)
+  s.tap({ flick: 'r' })
+  s.until({}, () => s.sim.mode === 'ride')
+  assert.equal(s.sim.trick, null)
+  s.run(1)
+  assert.equal(s.log.at(-1), 'bank:300')
+  s.tap({ release: true })
+  s.run(1)
+  assert.equal(s.log.at(-1), 'bank:25')
+})
+
+/** What one banked combo of these flicks, each off its own ollie, puts in the meter. */
+function stokeFrom(flicks: Flick[]) {
+  const s = session()
+  s.sim.z = 11
+  for (const flick of flicks) {
+    s.tap({ flick })
+    s.until({ sz: 0 }, () => s.sim.mode === 'ride')
+  }
+  s.until({}, () => s.log.some((l) => l.startsWith('bank')))
+  return s.sim.stoke
+}
+
+test('banked combos fill the stoke meter, more for variety; it drains, and a bail empties it', () => {
+  const one = stokeFrom(['l'])
+  const same = stokeFrom(['l', 'l', 'l'])
+  const mixed = stokeFrom(['l', 'r', 'd'])
+  assert.ok(one > 0.05 && Math.abs(same - one) < 0.02, `${one}, ${same}`)
+  assert.ok(mixed > same * 2.5, `${mixed} for three different, ${same} for one three times`)
+
+  const { sim, log, run, tap } = session()
+  sim.hype(0.5)
+  run(5)
+  assert.ok(sim.stoke < 0.46 && sim.stoke > 0.4 && !sim.stoked, `drained to ${sim.stoke}`)
+  sim.hype(1)
+  run(DT)
+  assert.deepEqual(log, ['stoked'])
+  // Stoked, it burns down, and lasts until it is all gone.
+  run(8)
+  assert.ok(sim.stoked && sim.stoke < 0.6)
+  run(9)
+  assert.ok(!sim.stoked && sim.stoke === 0)
+  sim.hype(1)
+  run(1, NORTH)
+  tap({ release: true })
+  run(0.35)
+  tap({ flick: 'ul' })
+  run(0.4)
+  assert.equal(sim.mode, 'bail')
+  assert.ok(!sim.stoked && sim.stoke === 0)
+})
+
+/** Two flicks `apart` seconds from each other, off the floor on this board, and what came of it. */
+function twoStep([a, b]: [Flick, Flick], apart: number, equipped = freshSave().equipped, stoked = true) {
+  const s = session(1, equipped)
+  s.run(1, NORTH)
+  if (stoked) s.sim.hype(1)
+  s.tap({ flick: a })
+  s.run(apart - DT)
+  const first = { name: s.sim.trick?.name, flip: s.sim.flipA, shuv: s.sim.shuvA, wrap: s.sim.wrapA }
+  s.tap({ flick: b })
+  const then = { name: s.sim.trick?.name, flip: s.sim.flipA, shuv: s.sim.shuvA, wrap: s.sim.wrapA }
+  s.run(1.5)
+  return { ...s, first, then }
+}
+
+test('stoked, two different flicks fast are a special, and the first never waits to see', () => {
+  const { log, sim, first, then } = twoStep(['l', 'r'], 0.15)
+  assert.equal(first.name, 'Kickflip')
+  assert.ok(first.flip > 1.5, 'the kickflip was already well on its way')
+  assert.equal(then.name, 'Thumb War')
+  assert.ok(Math.abs(then.flip - first.flip) < 0.4, 'and the board jumped')
+  assert.deepEqual(tricks(log), ['Thumb War:600'])
+  assert.ok(log.includes('special'))
+  assert.equal(sim.score, 600)
+})
+
+test('every special but the two big ones can be landed off the floor on the first board, and those on the best', () => {
+  for (const s of specials) {
+    const big = s.pts > 1000
+    const stock = twoStep(s.keys, 0.15)
+    assert.equal(stock.sim.score, big ? 0 : s.pts, `${s.name} on the first board`)
+    if (big) assert.equal(twoStep(s.keys, 0.15, BEST).sim.score, s.pts, `${s.name} on the best`)
+  }
+  assert.equal(new Set(specials.map((s) => `${s.flip} ${s.shuv} ${s.wrap}`)).size, specials.length, 'each turns its own way')
+  assert.ok(specials.every((s) => s.pts >= 600 && s.pts <= 1500))
+})
+
+test('not stoked, too slow, or the same way twice, two flicks are two flicks', () => {
+  assert.deepEqual(tricks(twoStep(['l', 'r'], 0.15, BEST, false).log), ['Kickflip:100', 'Heelflip:100'])
+  assert.deepEqual(tricks(twoStep(['l', 'r'], 0.24, BEST).log), ['Kickflip:100', 'Heelflip:100'])
+  assert.deepEqual(tricks(twoStep(['l', 'l'], 0.15, BEST).log), ['Kickflip:100', 'Double Kickflip:350'])
+})
+
+test('a grind or a manual started stoked has a name of its own and pays double', () => {
+  const s = session()
+  s.sim.x = 9
+  s.sim.z = 7
+  s.sim.hype(1)
+  s.run(0.9, NORTH)
+  s.tap({ ...NORTH, release: true })
+  s.run(0.2, NORTH)
+  s.until({ hold: true }, () => s.sim.mode === 'grind')
+  const before = s.sim.grindPts
+  s.run(0.2, { hold: true })
+  assert.ok(Math.abs(s.sim.grindPts - before - 68) <= 2, `paid ${s.sim.grindPts - before} in 0.2 s`)
+  const [grind] = banked(s.sim)
+  assert.equal(grind.name, 'Butter Knife')
+  assert.deepEqual([grind.from, grind.to, grind.held], ['ruler-e', 'ruler-e', 'grind'])
+  assert.ok(grind.pts > 260 && grind.secs! > 0.2, `${grind.pts} for ${grind.secs} s`)
+
+  const m = session()
+  m.run(1, NORTH)
+  m.sim.hype(1)
+  m.until({ ...NORTH, hold: true }, () => m.sim.manual !== 0)
+  m.run(0.5, { ...NORTH, hold: true })
+  const [manual] = banked(m.sim, NORTH)
+  assert.equal(manual.name, 'Look Mom')
+  assert.ok(manual.pts > 220 && manual.held === 'manual' && manual.secs! > 0.45, JSON.stringify(manual))
+})
+
 /** A session with a bit of everything in it, a bail included. */
 function replay(seed?: number) {
   const s = session(seed)
@@ -397,6 +732,32 @@ test('the same thumbs give the same run, bail and all', () => {
   const a = replay()
   assert.ok(a.log.includes('bail'))
   assert.deepEqual(replay(), a)
+})
+
+test('and so does one with specials, swivels and pops off walls in it', () => {
+  const play = () => {
+    const s = session(5, BEST)
+    s.sim.hype(1)
+    const keys: Flick[] = ['l', 'r', 'u', 'd']
+    for (let i = 0; i < 60; i++) {
+      s.tap({ flick: keys[i % 4] })
+      s.run(0.05 + (i % 5) * 0.04, { sx: Math.cos(i), sz: Math.sin(i), hold: i % 7 === 0 })
+      s.tap({ flick: keys[(i * 3 + 1) % 4] })
+      s.run(0.3, { sx: Math.sin(i), hold: i % 3 === 0 })
+      s.until({}, () => s.sim.mode === 'ride')
+      const way = s.sim.heading + (s.sim.s < 0 ? Math.PI : 0)
+      s.tap({ sx: -Math.sin(way), sz: Math.cos(way), kick: true })
+      s.run(0.15)
+      s.tap({ release: i % 2 === 0 })
+      s.run(0.4)
+      if (i % 10 === 0) s.sim.hype(1)
+    }
+    const { x, z, heading, score, stoke } = s.sim
+    return { log: s.log, end: { x, z, heading, score, stoke } }
+  }
+  const a = play()
+  for (const what of ['special', 'swivel']) assert.ok(a.log.includes(what), `no ${what} in it`)
+  assert.deepEqual(play(), a)
 })
 
 test('how a bailed board tumbles comes from the seed', () => {

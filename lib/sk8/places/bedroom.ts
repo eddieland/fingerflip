@@ -89,6 +89,7 @@ export const bedroom: Place = {
     { id: 'score-1', t: 'score', pts: 3_000, text: 'Score 3,000' },
     { id: 'score-2', t: 'score', pts: 20_000, text: 'Score 20,000' },
     { id: 'combo', t: 'combo', pts: 5_000, text: 'Land a 5,000 point combo' },
+    { id: 'special', t: 'special', text: 'Get stoked and land a special' },
     { id: 'items', t: 'items', text: 'Find your 5 lost marbles' },
     { id: 'stairs', t: 'gap', name: 'Book Stairs', text: 'Clear the Book Stairs' },
     { id: 'rail', t: 'grind', secs: 0.4, on: ['handrail'], text: 'Grind the ruler down the book stairs' },

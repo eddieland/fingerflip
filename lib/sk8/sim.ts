@@ -21,7 +21,7 @@
 import { buildPark, clears, covers, type Contact, type Park, type Rail } from './park'
 import { bedroom } from './places/bedroom'
 import type { Stats } from './progress'
-import { flickTricks, grinds, type Flick, type GrindKind, type Trick } from './tricks'
+import { FAKIE, flickTricks, flipName, flipPts, grinds, HOT, manuals, MOST_TIMES, specialFor, TWO_STEP, type Flick, type GrindKind, type Trick } from './tricks'
 
 export type Input = {
   /** Steering stick, in world x and z (z is down the screen), length 0 to 1. */
@@ -52,6 +52,12 @@ export type SimEvent =
   | { t: 'manual' }
   | { t: 'bonk'; speed: number }
   | { t: 'kick' }
+  /** The half-turn on the ground. */
+  | { t: 'swivel' }
+  /** The stoke meter has filled. */
+  | { t: 'stoked' }
+  /** Two flicks have just made a special of the trick in the air (it has still to come round). */
+  | { t: 'special'; name: string }
 
 export type ComboEntry = {
   name: string
@@ -94,6 +100,29 @@ const HOLD = 2.4
 /** This far below the edge it went over, a falling board is gone. */
 const GONE = 0.7
 
+/** A combo banks this long after a clean landing, unless something links it. */
+const BANK = 0.16
+/** A tap, a flick or a swipe back this long before touchdown was meant for the landing, and is acted on there. */
+const BUFFER = 0.1
+/** A press of the trick thumb shorter than this is a tap; longer, it was holding on for something. */
+const TAP = 0.25
+/** For this long after a bump the wall can be popped off, and a combo that was about to bank waits as long. */
+const WALL = 0.25
+/** How long the half-turn takes to come round, and how long it holds a combo open (the first in it; each one after, less). */
+const SWIVEL = 0.18
+const SWIVEL_LINK = 0.4
+
+/**
+ * Stoke: what one name in a banked combo adds to the meter, for one that has not been landed lately and for one that
+ * has (the last `LATELY` are remembered), how much of that counts once stoked, and what drains a second before and after.
+ */
+const FRESH = 0.1
+const STALE = 0.03
+const LATELY = 8
+const STOKED_GAIN = 0.4
+const COOL = 0.01
+const BURN = 1 / 16
+
 /** The place a sim skates when it is not told another. */
 const HOME = buildPark(bedroom)
 
@@ -122,7 +151,14 @@ export class Sim {
   trick: Trick | null = null
   private trickT = 0
   private trickDur = 1
-  private queued: Flick | null = null
+  private queued: Trick | null = null
+  /** How it was turned, and how far through it was, when it became the trick it is: a special carries on from there. */
+  private began = { flip: 0, shuv: 0, wrap: 0, p: 0 }
+  /** The last flick, and how long ago. */
+  private flicked: Flick | null = null
+  private flickT = 9
+  /** The flips finished in this air, to name the same one again a double. */
+  private flips = new Map<Trick, { entry: ComboEntry; times: number }>()
   flipA = 0
   shuvA = 0
   wrapA = 0
@@ -135,6 +171,12 @@ export class Sim {
   private assist = false
 
   private holdT = 0
+  /** The trick thumb's press: how long it has been down, and whether it has flicked. */
+  private press = { t: 0, flicked: false }
+  /** How long ago, in the air, the trick thumb tapped and the steering thumb swiped (and which way), waiting for the ground. */
+  private tapT = 9
+  private swipeT = 9
+  private swipe = { x: 0, z: 0 }
   /** 0 none, 1 manual, 2 nose manual. */
   manual = 0
   manualT = 0
@@ -164,6 +206,10 @@ export class Sim {
   private wallT = 1
   /** That touch was the first of a wall, not more of one the board was already against. */
   private fresh = false
+  /** How long ago the board bumped a wall hard enough to pop off it, the way out of that wall, and whether it has in this air. */
+  private bumpT = 9
+  private bumpN = { x: 0, z: 0 }
+  private walloped = false
   /** Counts down from the board being worked out of a gap it was stuck across, while it will not be steered back in. */
   private wedged = 0
 
@@ -171,9 +217,25 @@ export class Sim {
   tumble = { x: 0, y: 0, z: 0 }
   private tumbleV = { x: 0, y: 0, z: 0 }
 
+  /** The half-turn: how far the board still looks from the heading it already has, the seconds left of it, and the way it goes. */
+  turnA = 0
+  private turnT = 0
+  private turnDir = 1
+  /** Whether this landing has had one, and how many the combo has. */
+  private swivelled = false
+  private swivels = 0
+
+  /** 0 to 1: fills as combos bank. Once full, `stoked` until it has all run out again. */
+  stoke = 0
+  stoked = false
+  private lately: string[] = []
+  /** What the manual being held pays, times over. */
+  private manualHot = 1
+  private grindHot = 1
+
   combo: ComboEntry[] = []
-  /** What the board last left the ground (or a rail) on, how much of the combo was already there, and whether it has touched anything since. */
-  private left = { on: 'floor', at: 0, clean: false }
+  /** What the board last left the ground (or a rail) on, how much of the combo was already there, whether it has touched anything since, and whether it left tail first or off a rail. */
+  private left = { on: 'floor', at: 0, clean: false, fakie: false, rail: false }
   /** The last place it rolled well clear of every drop: where the hand puts a board that has gone over one. */
   private safe: { x: number; z: number; heading: number }
   private landT = -1
@@ -236,10 +298,15 @@ export class Sim {
     return sum * this.combo.length
   }
 
-  private add(name: string, pts: number): ComboEntry {
+  /** What a trick is worth in this combo: less each time the same name comes up. */
+  private worth(name: string, pts: number) {
     let n = 0
     for (const e of this.combo) if (e.name === name) n++
-    const e = { name, pts: Math.max(5, Math.round((pts * Math.pow(0.65, n)) / 5) * 5) }
+    return Math.max(5, Math.round((pts * Math.pow(0.65, n)) / 5) * 5)
+  }
+
+  private add(name: string, pts: number): ComboEntry {
+    const e = { name, pts: this.worth(name, pts) }
     this.combo.push(e)
     this.landT = -1
     this.events.push({ t: 'trick', name, pts: e.pts })
@@ -253,10 +320,30 @@ export class Sim {
     this.tricksLanded += this.combo.length
     if (pts > this.bestCombo) this.bestCombo = pts
     this.events.push({ t: 'bank', pts, mult: this.combo.length, entries: this.combo })
+    let gain = 0
+    for (const name of new Set(this.combo.map((e) => e.name))) {
+      gain += this.lately.includes(name) ? STALE : FRESH
+      this.lately = [...this.lately.filter((n) => n !== name), name].slice(-LATELY)
+    }
     this.combo = []
     this.gapsDone.clear()
     this.manualN = 0
+    this.swivels = 0
     this.landT = -1
+    this.hype(gain * (this.stoked ? STOKED_GAIN : 1))
+  }
+
+  /** Fill the stoke meter by this much. (Public for a script that wants to start stoked.) */
+  hype(by: number) {
+    this.stoke = Math.min(1, this.stoke + by)
+    if (this.stoked || this.stoke < 1) return
+    this.stoked = true
+    this.events.push({ t: 'stoked' })
+  }
+
+  private cool(dt: number) {
+    this.stoke = Math.max(0, this.stoke - (this.stoked ? BURN : COOL) * dt)
+    if (this.stoke === 0) this.stoked = false
   }
 
   /** Bank whatever is standing (the bell rang while rolling away). */
@@ -274,6 +361,31 @@ export class Sim {
     this.railCool -= dt
     this.wallT += dt
     this.wedged -= dt
+    this.bumpT += dt
+    this.flickT += dt
+    this.tapT += dt
+    this.swipeT += dt
+    this.cool(dt)
+    if (this.turnT > 0) {
+      this.turnT = Math.max(0, this.turnT - dt)
+      const k = this.turnT / SWIVEL
+      this.turnA = -this.turnDir * Math.PI * k * k * (3 - 2 * k)
+    }
+    const { press } = this
+    if (inp.hold) press.t += dt
+    if (inp.flick) press.flicked = true
+    if (this.mode === 'air') {
+      if (inp.release && !press.flicked && press.t < TAP) this.tapT = 0
+      if (inp.kick) {
+        this.swipeT = 0
+        this.swipe.x = inp.sx
+        this.swipe.z = inp.sz
+      }
+    }
+    if (!inp.hold && !inp.flick) {
+      press.t = 0
+      press.flicked = false
+    }
     if (this.mode === 'ride') this.ride(dt, inp)
     else if (this.mode === 'air') this.air(dt, inp)
     else if (this.mode === 'grind') this.grinding(dt, inp)
@@ -286,7 +398,8 @@ export class Sim {
   private ride(dt: number, inp: Input) {
     const st = this.stats
     const mag = Math.min(1, Math.hypot(inp.sx, inp.sz))
-    const steering = mag > 0.18
+    // The thumb that swiped the half-turn is still pulled back: not a brake until the board has come round.
+    const steering = mag > 0.18 && this.turnT <= 0
     let turned = 0
     /** The thumb is pushing the board square into the wall it is against. */
     let pressing = false
@@ -354,12 +467,12 @@ export class Sim {
 
     // The trick thumb.
     if (inp.flick) {
-      this.pop(inp)
-      this.startTrick(inp.flick)
+      this.pop()
+      this.doFlick(inp.flick)
       return
     }
     if (inp.release) {
-      this.pop(inp)
+      this.pop()
       return
     }
     if (inp.hold) {
@@ -374,7 +487,7 @@ export class Sim {
     }
     if (this.manual && this.manualEntry) {
       this.manualT += dt
-      this.manualEntry.pts += 130 * dt
+      this.manualEntry.pts += 130 * this.manualHot * dt
       this.manualEntry.secs = this.manualT
       if (Math.abs(this.s) < 0.5) {
         this.manual = 0
@@ -414,7 +527,7 @@ export class Sim {
             this.heading = wrap(this.heading + clamp(wrap(Math.atan2(ax, -az) - Math.atan2(fx, -fz)), -rate, rate))
           }
         }
-        if (fresh && into > 1.2) this.events.push({ t: 'bonk', speed: before })
+        if (fresh && into > 1.2) this.bump(before)
       }
     }
     if (this.park.drops.length) this.brink(fx, fz, dt, pressing)
@@ -540,6 +653,7 @@ export class Sim {
    * going it is stopped. Kicks stack past the wheels' top speed, which then wears off.
    */
   private kick(inp: Input) {
+    if (this.turnT > 0 || this.swivel(inp.sx, inp.sz)) return
     const st = this.stats
     const mag = Math.hypot(inp.sx, inp.sz)
     const phi = mag > 0.25 ? Math.atan2(inp.sx, -inp.sz) : this.heading + (this.s < 0 ? Math.PI : 0)
@@ -592,6 +706,28 @@ export class Sim {
     return true
   }
 
+  /**
+   * A swipe back the way it came, just as the board lands: it slides round half a turn and rolls on tail first (or nose
+   * first again), with the combo held open for whatever comes next. Once a landing. The outline is the same either way
+   * round, so the physics turns it at once and only what is drawn takes `SWIVEL` seconds over it.
+   */
+  private swivel(x: number, z: number): boolean {
+    if (this.swivelled || this.landT < 0 || Math.abs(this.s) < 1 || Math.hypot(x, z) < 0.25) return false
+    const delta = wrap(Math.atan2(x, -z) - this.heading - (this.s < 0 ? Math.PI : 0))
+    if (Math.abs(delta) < 2) return false
+    this.swivelled = true
+    this.heading = wrap(this.heading + Math.PI)
+    this.s *= -0.95
+    this.turnT = SWIVEL
+    this.turnDir = delta < 0 ? -1 : 1
+    this.turnA = -this.turnDir * Math.PI
+    const on = this.park.solidAt(this.x, this.z)?.id ?? 'floor'
+    Object.assign(this.add('Swivel', 60), { from: on, to: on })
+    this.landT = SWIVEL_LINK * Math.pow(0.85, this.swivels++)
+    this.events.push({ t: 'swivel' })
+    return true
+  }
+
   private startManual() {
     // Rolling tail first, the wheels left on the floor are the nose's.
     const nose = this.s < 0
@@ -600,14 +736,48 @@ export class Sim {
     this.manualLimit = this.stats.balance * Math.pow(0.85, this.manualN)
     this.manualN++
     const on = this.park.solidAt(this.x, this.z)?.id ?? 'floor'
-    this.manualEntry = this.add(nose ? 'Nose Manual' : 'Manual', 50)
+    const kind = nose ? manuals.nose : manuals.tail
+    this.manualHot = this.stoked ? HOT : 1
+    this.manualEntry = this.add(this.stoked ? kind.hot : kind.name, 50 * this.manualHot)
     Object.assign(this.manualEntry, { from: on, to: on, held: 'manual', secs: 0 })
     this.events.push({ t: 'manual' })
   }
 
-  private pop(_inp: Input) {
+  private pop() {
     this.events.push({ t: 'pop' })
     this.takeoff(Math.sin(this.heading) * this.s, -Math.cos(this.heading) * this.s, this.stats.pop + Math.max(0, this.vyG), true)
+    if (this.bumpT < WALL) this.wallop()
+  }
+
+  private bump(speed: number) {
+    this.events.push({ t: 'bonk', speed })
+    this.bumpT = 0
+    this.bumpN.x = this.wallN.x
+    this.bumpN.z = this.wallN.z
+    if (this.mode === 'ride' && this.landT >= 0) this.landT = Math.max(this.landT, WALL)
+  }
+
+  /** Popped off a wall just bumped, from the ground or in the air (once an air): the wall throws the board back out. */
+  private wallop() {
+    const { bumpN } = this
+    const out = this.vx * bumpN.x + this.vz * bumpN.z
+    if (out < 2.4) {
+      this.vx += bumpN.x * (2.4 - out)
+      this.vz += bumpN.z * (2.4 - out)
+    }
+    this.assist = true
+    this.bumpT = this.tapT = 9
+    this.walloped = true
+    this.add('Wallop', 80)
+  }
+
+  /** The same, for a board already in the air: it needs its pop too. */
+  private wallopInAir() {
+    if (this.walloped || this.bumpT >= WALL) return
+    this.events.push({ t: 'pop' })
+    this.vy = Math.max(this.vy, this.stats.pop * 0.85)
+    this.popped = true
+    this.wallop()
   }
 
   /** Leave the ground (or the rail) with this velocity, from (x, z): a board rolling off something is already past its edge. */
@@ -624,6 +794,11 @@ export class Sim {
     this.assist = false
     this.manual = 0
     this.vyG = 0
+    this.tapT = this.swipeT = 9
+    this.walloped = false
+    this.flips.clear()
+    this.left.rail = !!this.rail
+    this.left.fakie = !this.rail && vx * Math.sin(this.heading) - vz * Math.cos(this.heading) < -0.6
     this.left.on = this.rail ? this.rail.id : (this.park.solidAt(x, z)?.id ?? 'floor')
     this.left.at = this.combo.length
     this.left.clean = true
@@ -646,25 +821,63 @@ export class Sim {
 
   // ---- flip tricks ----
 
-  private startTrick(f: Flick) {
-    if (this.trick) {
-      this.queued = f
-      return
-    }
-    this.trick = flickTricks[f]
+  /**
+   * A flick starts its trick at once, or waits its turn behind the one in the air. Stoked, a second flick another way
+   * soon after the first makes one special of the two: the board goes on from however far round it is.
+   */
+  private doFlick(f: Flick) {
+    const first = this.flickT <= TWO_STEP ? this.flicked : null
+    const special = this.stoked && first ? specialFor(first, f) : null
+    this.flickT = 0
+    this.flicked = special ? null : f
+    const next = special ?? flickTricks[f]
+    if (special) this.events.push({ t: 'special', name: special.name })
+    if (!this.trick) this.startTrick(next)
+    else if (special && !this.queued && this.trick === flickTricks[first!]) {
+      this.began = { flip: this.flipA, shuv: this.shuvA, wrap: this.wrapA, p: 0 }
+      this.trick = special
+      this.trickDur = special.dur * this.stats.flipTime
+      this.began.p = this.trickProgress()
+    } else this.queued = next
+  }
+
+  private startTrick(t: Trick) {
+    this.trick = t
     this.trickT = 0
-    this.trickDur = this.trick.dur * this.stats.flipTime
+    this.trickDur = t.dur * this.stats.flipTime
+    this.began = { flip: 0, shuv: 0, wrap: 0, p: 0 }
     this.queued = null
   }
 
+  /** The flip has come round: name it, and start on the one waiting behind it. */
   private finishTrick() {
     const t = this.trick
     if (!t) return
     this.heading = wrap(this.heading + t.shuv * Math.PI)
     this.flipA = this.shuvA = this.wrapA = 0
     this.trick = null
-    this.add(t.name, t.pts)
+    this.pay(t)
     if (this.queued) this.startTrick(this.queued)
+  }
+
+  /** The same flip again in one air is one trick, a double, in place of the single. A special is only ever itself. */
+  private pay(t: Trick) {
+    if ('keys' in t) {
+      this.add(t.name, t.pts)
+      return
+    }
+    const { fakie, rail: out } = this.left
+    const had = this.flips.get(t)
+    if (!had || had.times === MOST_TIMES) {
+      const how = { times: 1, fakie, out }
+      this.flips.set(t, { entry: this.add(flipName(t, how), flipPts(t, how)), times: 1 })
+      return
+    }
+    const how = { times: ++had.times, fakie, out }
+    const name = flipName(t, how)
+    had.entry.pts = this.worth(name, flipPts(t, how))
+    had.entry.name = name
+    this.events.push({ t: 'trick', name, pts: had.entry.pts })
   }
 
   private trickProgress() {
@@ -702,13 +915,16 @@ export class Sim {
       this.heading = wrap(this.heading + clamp(d, -8 * dt, 8 * dt))
     }
 
-    if (inp.flick) this.startTrick(inp.flick)
+    if (inp.flick || this.tapT <= BUFFER) this.wallopInAir()
+    if (inp.flick) this.doFlick(inp.flick)
     if (this.trick) {
       this.trickT += dt
+      const { began } = this
       const p = Math.min(1, this.trickT / this.trickDur)
-      this.flipA = this.trick.flip * TAU * p
-      this.shuvA = this.trick.shuv * Math.PI * p
-      this.wrapA = this.trick.wrap * TAU * p
+      const k = (p - began.p) / (1 - began.p)
+      this.flipA = began.flip + (this.trick.flip * TAU - began.flip) * k
+      this.shuvA = began.shuv + (this.trick.shuv * Math.PI - began.shuv) * k
+      this.wrapA = began.wrap + (this.trick.wrap * TAU - began.wrap) * k
       if (p >= 1) this.finishTrick()
     }
 
@@ -734,7 +950,7 @@ export class Sim {
       if (into > 0) {
         this.vx += this.wallN.x * into * 1.3
         this.vz += this.wallN.z * into * 1.3
-        if (fresh && into > 1.2) this.events.push({ t: 'bonk', speed: into })
+        if (fresh && into > 1.2) this.bump(into)
       }
     }
     if (this.vy < -CLIP_SPEED && this.clip(ny, inp)) return
@@ -834,8 +1050,8 @@ export class Sim {
   }
 
   private lock(r: Rail, t: number, inp: Input) {
-    if (this.trick) this.finishTrick()
     this.queued = null
+    this.finishTrick()
     this.spinEntry()
     const ux = (r.bx - r.ax) / r.len
     const uz = (r.bz - r.az) / r.len
@@ -866,6 +1082,8 @@ export class Sim {
     this.railT = t
     this.railDir = dir
     this.railSpeed = Math.max(Math.abs(along), 2.6)
+    this.grindHot = this.stoked ? HOT : 1
+    if (this.stoked) kind = { ...kind, name: kind.hot, pts: kind.pts * HOT }
     this.grind = kind
     this.grindT = 0
     this.arrive(r.id)
@@ -885,7 +1103,7 @@ export class Sim {
     const slope = ((r.by - r.ay) / r.len) * this.railDir
     this.railSpeed = Math.max(1.4, this.railSpeed + (-G * 0.5 * slope - 0.25) * dt)
     this.railT += (this.railDir * this.railSpeed * dt) / r.len
-    this.grindEntry.pts += 170 * dt
+    this.grindEntry.pts += 170 * this.grindHot * dt
     this.grindT += dt
     this.grindEntry.secs = this.grindT
     // Its velocity is the rail's, for whatever draws it (the camera leads it, the sparks fly back off it).
@@ -926,21 +1144,29 @@ export class Sim {
     this.grind = null
     this.grindTilt = 0
     this.assist = true
-    if (inp.flick) this.startTrick(inp.flick)
+    if (inp.flick) this.doFlick(inp.flick)
   }
 
   // ---- landing and falling ----
 
   private land(inp: Input) {
     const hard = -this.vy
+    // A flick just before the ground is for the next air, not a bail: the board touches down, pops and goes on turning.
+    let again = false
+    const { queued } = this
+    this.queued = null
     if (this.trick) {
-      if (this.trickProgress() >= 0.72) this.finishTrick()
+      const late = this.flickT <= BUFFER
+      if (this.trickProgress() >= 0.72) {
+        this.finishTrick()
+        again = late && !!queued
+        if (again) this.startTrick(queued!)
+      } else if (late) again = true
       else {
         this.bail()
         return
       }
     }
-    this.queued = null
     this.spinEntry()
     if (this.airT > 0.3) {
       for (const s of this.park.solids) {
@@ -949,7 +1175,7 @@ export class Sim {
         this.add(s.gap.name, s.gap.pts)
       }
     }
-    if (this.popped && !this.combo.length && this.airT > 0.3) this.add('Ollie', 25)
+    if (this.popped && !this.combo.length && this.airT > 0.3) this.add(this.left.fakie ? 'Fakie Ollie' : 'Ollie', this.left.fakie ? 25 * FAKIE : 25)
     this.arrive(this.park.solidAt(this.x, this.z)?.id ?? 'floor')
 
     const sp = Math.hypot(this.vx, this.vz)
@@ -963,7 +1189,11 @@ export class Sim {
     this.vyG = 0
     this.holdT = inp.hold ? 1 : 0
     this.events.push({ t: 'land', hard, sketchy })
-    if (this.combo.length) this.landT = 0.16
+    if (this.combo.length) this.landT = BANK
+    this.swivelled = false
+    const tapped = this.tapT <= BUFFER
+    if (this.swipeT <= BUFFER) this.swivel(this.swipe.x, this.swipe.z)
+    if (again || tapped) this.pop()
   }
 
   private bail(fell = false) {
@@ -977,7 +1207,11 @@ export class Sim {
     this.gapsDone.clear()
     this.manual = 0
     this.manualN = 0
+    this.swivels = 0
     this.landT = -1
+    this.stoke = 0
+    this.stoked = false
+    this.flicked = null
     this.trick = null
     this.queued = null
     this.mode = 'bail'

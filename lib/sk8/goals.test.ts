@@ -17,6 +17,8 @@ const goals: Goal[] = [
   { id: 'grind', t: 'grind', secs: 1, on: ['funbox'], text: '' },
   { id: 'manual', t: 'manual', secs: 1, text: '' },
   { id: 'line', t: 'line', on: ['funbox', 'ruler-e'], text: '' },
+  { id: 'any', t: 'special', text: '' },
+  { id: 'that', t: 'special', name: 'Paper Cut', text: '' },
   { id: 'items', t: 'items', text: '' },
   { id: 'secret', t: 'secret', text: '' },
 ]
@@ -48,6 +50,20 @@ test('tricks are counted across a session, and where they were done matters if t
   assert.deepEqual(bank([flip]), ['flips'])
   assert.deepEqual(bank([{ name: 'Heelflip', pts: 100, from: 'floor', to: 'floor' }]), [])
   assert.deepEqual(bank([{ name: 'Heelflip', pts: 100, from: 'floor', to: 'pizza' }]), ['onto'])
+})
+
+test('a trick done the hard way counts for the plain one, a double as two', () => {
+  const { bank } = tracker()
+  assert.deepEqual(bank([{ name: 'Fakie Kickflip', pts: 120 }]), [])
+  assert.deepEqual(bank([{ name: 'Double Kickflip', pts: 350 }]), ['flips'])
+  assert.deepEqual(bank([{ name: 'Fakie Heelflip Out', pts: 180, from: 'pizza:n', to: 'floor' }]), ['onto'])
+})
+
+test('a goal can want any special, or one', () => {
+  const { bank } = tracker()
+  assert.deepEqual(bank([{ name: '360 Flip', pts: 300 }]), [])
+  assert.deepEqual(bank([{ name: 'Thumb War', pts: 600 }], 100), ['any'])
+  assert.deepEqual(bank([{ name: 'Paper Cut', pts: 650 }], 100), ['that'])
 })
 
 test('grinds and manuals are timed, and a solid’s name covers its edges', () => {

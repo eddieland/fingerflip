@@ -6,6 +6,7 @@
 import { covers } from './park'
 import type { Place } from './places'
 import type { ComboEntry, Sim, SimEvent } from './sim'
+import { countsAs, isSpecial } from './tricks'
 
 export type Goal = { id: string; text: string } & (
   | { t: 'score'; pts: number }
@@ -15,8 +16,10 @@ export type Goal = { id: string; text: string } & (
   | { t: 'mult'; n: number }
   /** Land a named gap. */
   | { t: 'gap'; name: string }
-  /** Land one of these, `n` times in a session (once, unless it says), leaving from or coming down on one of `on` if it names any. */
+  /** Land one of these (fakie, doubled, off a rail or stoked all count: see `countsAs`), `n` times in a session (once, unless it says), leaving from or coming down on one of `on` if it names any. */
   | { t: 'trick'; names: string[]; n?: number; on?: string[] }
+  /** Land a special: any, or the one named. */
+  | { t: 'special'; name?: string }
   /** Hold one grind this long, on one of `on` if it names any. */
   | { t: 'grind'; secs: number; on?: string[] }
   /** Hold one manual this long, on one of `on` if it names any. */
@@ -103,10 +106,13 @@ export class Goals {
       case 'gap':
         return entries.some((e) => e.name === g.name)
       case 'trick': {
-        const n = (this.tally.get(g.id) ?? 0) + entries.filter((e) => g.names.includes(e.name) && at(e, g.on)).length
+        let n = this.tally.get(g.id) ?? 0
+        for (const e of entries) if (at(e, g.on)) n += Math.max(...g.names.map((want) => countsAs(e.name, want)))
         this.tally.set(g.id, n)
         return n >= (g.n ?? 1)
       }
+      case 'special':
+        return entries.some((e) => (g.name ? e.name === g.name : isSpecial(e.name)))
       case 'grind':
         return entries.some((e) => e.held === 'grind' && e.secs! >= g.secs && at(e, g.on))
       case 'manual':

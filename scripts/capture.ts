@@ -192,7 +192,7 @@ const shots: Shot[] = [
     // a grind along the front edge of the counter, photographed with nothing beside it but the floor.
     name: "kitchen",
     path: "/?hq&place=kitchen",
-    views: [PHONE],
+    views: [PHONE, DESKTOP],
     async act(page) {
       const wait = waiter(page)
       await page.getByRole("button", { name: "Drop in" }).click()

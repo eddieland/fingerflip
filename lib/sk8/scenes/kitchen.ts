@@ -68,8 +68,11 @@ function slice(w: number, t: number) {
 const crust = (k: Kit) => k.once('crust', () => std({ color: '#8a4d1a', roughness: 0.95 }))
 const toastMats = (k: Kit, buttered: boolean) => [k.once(`toast-${buttered}`, () => std({ map: A.toastTex(buttered), roughness: 0.85 })), crust(k)]
 
-const ring = (r: number, tube: number, seg = 20) => new THREE.TorusGeometry(r, tube, 4, seg).rotateX(PI / 2)
+const ring = (r: number, tube: number, seg = 20) => new THREE.TorusGeometry(r, tube, 3, seg).rotateX(PI / 2)
 const can = (r: number, h: number, seg = 26, r2 = r) => new THREE.CylinderGeometry(r2, r, h, seg)
+
+/** A box laid along the counter so that its long edges can be ground, as it is drawn: square to the screen. */
+const square = (s: Solid): Solid => ({ ...s, r: 0, w: s.d, d: s.w })
 
 export const looks: Record<string, Look> = {
   /** A board propped up on a cookbook. */
@@ -103,14 +106,15 @@ export const looks: Record<string, Look> = {
     k.box(s, std({ map: front, roughness: 0.42 }), [std({ color: '#b98d5a', roughness: 0.9 }), std({ color: '#ff5a1f', roughness: 0.6 }), side, side])
     // The flaps it was torn open by.
     const end = s.w / 2
-    const flap = { g: new THREE.BoxGeometry(0.4, 0.4, 0.03), color: '#b98d5a' }
+    // Folded down flat, so that nothing is drawn where the board goes by.
+    const flap = { g: new THREE.BoxGeometry(0.4, 0.38, 0.02), color: '#b98d5a' }
     stand(
       s,
       k,
       bake([
-        { g: new THREE.BoxGeometry(0.62, 0.03, s.d - 0.06), color: '#c79c66', at: [end + 0.27, 0.24, 0], rot: [0, 0, -0.72] },
-        { ...flap, at: [end + 0.16, 0.22, s.d / 2 + 0.05], rot: [0, -0.5, 0] },
-        { ...flap, at: [end + 0.16, 0.22, -s.d / 2 - 0.05], rot: [0, 0.5, 0] },
+        { g: new THREE.BoxGeometry(0.02, 0.44, s.d - 0.06), color: '#c79c66', at: [end + 0.02, 0.25, 0], rot: [0, 0, -0.04] },
+        { ...flap, at: [end - 0.21, 0.25, s.d / 2 + 0.02] },
+        { ...flap, at: [end - 0.21, 0.25, -s.d / 2 - 0.02] },
       ]),
       matte(k),
     )
@@ -160,12 +164,12 @@ export const looks: Record<string, Look> = {
     const hump = new THREE.SphereGeometry(1, 10, 3, 0, PI * 2, 0, PI / 2)
     const parts: Part[] = [
       { g: new THREE.BoxGeometry(s.w, 0.34, s.d), color: '#8d958c', at: [0, 0.17, 0] },
-      { g: new THREE.BoxGeometry(s.w - 0.1, 0.24, s.d - 0.1), color: pulp, at: [0, 0.46, 0] },
+      { g: new THREE.BoxGeometry(s.w - 0.04, 0.36, s.d - 0.04), color: pulp, at: [0, 0.51, 0] },
     ]
-    for (let i = 0; i < 6; i++) for (const x of [-0.26, 0.26]) if (i < 2 || i > 3) parts.push({ g: hump, color: '#b7beb3', at: [x, 0.56, (i - 2.5) * 0.48], size: [0.24, 0.14, 0.23] })
+    for (let i = 0; i < 6; i++) for (const x of [-0.26, 0.26]) if (i < 2 || i > 3) parts.push({ g: hump, color: '#b7beb3', at: [x, 0.68, (i - 2.5) * 0.48], size: [0.24, 0.07, 0.23] })
     stand(s, k, bake(parts), matte(k))
     const label = new THREE.Mesh(new THREE.BoxGeometry(s.w - 0.08, 0.13, 0.9), k.once('eggs', () => std({ map: A.eggLabelTex(k.F), roughness: 0.6 })))
-    label.position.set(s.x, 0.63, s.z)
+    label.position.set(s.x, 0.645, s.z)
     k.add(label)
   },
 
@@ -178,7 +182,8 @@ export const looks: Record<string, Look> = {
     k.coping(s, s.w / 2 - 0.02, 'z', s.d)
   },
 
-  butter(s, k) {
+  butter(lain, k) {
+    const s = square(lain)
     k.box(s, std({ map: A.butterTex(k.F), roughness: 0.3 }), [std({ color: '#d98f12', roughness: 0.4 }), std({ color: '#ffd23e', roughness: 0.35 }), std({ color: '#e09a16', roughness: 0.4 }), std({ color: '#ffd23e', roughness: 0.35 })])
     // Its dish, low enough to roll over.
     stand(s, k, new RoundedBoxGeometry(s.w + 0.4, 0.07, s.d + 0.4, 1, 0.03), std({ color: '#cfe4ea', roughness: 0.08 }), 0.035)
@@ -186,11 +191,11 @@ export const looks: Record<string, Look> = {
 
   plate(s, k) {
     const rim = std({ color: '#f7f5ee', roughness: 0.12 })
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(s.w / 2, s.w / 2 - 0.35, s.h, 40), [rim, std({ map: A.plateTex(), roughness: 0.12 }), rim])
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(s.w / 2, s.w / 2 - 0.35, s.h, 30), [rim, std({ map: A.plateTex(), roughness: 0.12 }), rim])
     m.position.set(s.x, s.h / 2, s.z)
     m.rotation.y = 0.35
     k.add(m)
-    const edge = new THREE.Mesh(ring(s.w / 2 - 0.02, 0.025, 26), rim)
+    const edge = new THREE.Mesh(ring(s.w / 2 - 0.02, 0.025, 30), rim)
     edge.position.set(s.x, s.h, s.z)
     k.add(edge, true, false)
   },
@@ -204,7 +209,7 @@ export const looks: Record<string, Look> = {
       s,
       k,
       bake([
-        { g: new THREE.TorusGeometry(0.34, 0.06, 6, 14, PI).rotateX(PI / 2), color: '#d8203c', at: [0, 0.34, s.d / 2 + 0.02] },
+        { g: new THREE.TorusGeometry(0.34, 0.05, 5, 12, PI).rotateX(PI), color: '#d8203c', at: [0, 0.5, s.d / 2 + 0.03] },
         { g: new THREE.BoxGeometry(0.22, 0.3, 0.06), color: '#e9edf0', at: [-0.62, 0.42, s.d / 2 + 0.02] },
         { g: new THREE.BoxGeometry(0.22, 0.3, 0.06), color: '#e9edf0', at: [0.62, 0.42, s.d / 2 + 0.02] },
       ]),
@@ -243,10 +248,10 @@ export const looks: Record<string, Look> = {
 
   pan(s, k) {
     const iron = std({ color: '#1b1c20', roughness: 0.4, metalness: 0.3 })
-    const m = new THREE.Mesh(can(s.w / 2 - 0.12, s.h, 34, s.w / 2), [iron, std({ map: A.panTex(), roughness: 0.35 }), iron])
+    const m = new THREE.Mesh(can(s.w / 2 - 0.12, s.h, 26, s.w / 2), [iron, std({ map: A.panTex(), roughness: 0.35 }), iron])
     m.position.set(s.x, s.h / 2, s.z)
     k.add(m)
-    const lip = new THREE.Mesh(ring(s.w / 2, 0.035, 30), iron)
+    const lip = new THREE.Mesh(ring(s.w / 2, 0.035, 26), iron)
     lip.position.set(s.x, s.h, s.z)
     k.add(lip, true, false)
   },
@@ -266,7 +271,7 @@ export const looks: Record<string, Look> = {
       s,
       k,
       bake([
-        { g: new THREE.LatheGeometry(profile, 26), color: '#d6dce2' },
+        { g: new THREE.LatheGeometry(profile, 22), color: '#d6dce2' },
         { g: ring(r * 0.5, 0.03), color: '#8d949c', at: [0, 1.36, 0] },
         { g: can(0.13, 0.75, 12, 0.1), color: '#d6dce2', at: [0.98, 1.0, 0], rot: [0, 0, -0.9] },
       ]),
@@ -277,7 +282,7 @@ export const looks: Record<string, Look> = {
       k,
       bake([
         { g: new THREE.SphereGeometry(0.13, 12, 8), color: '#d8203c', at: [0, 1.52, 0] },
-        { g: new THREE.TorusGeometry(0.62, 0.075, 6, 16, PI), color: '#d8203c', at: [0, 1.12, 0], rot: [0, 0.35, 0] },
+        { g: new THREE.TorusGeometry(0.62, 0.075, 5, 12, PI), color: '#d8203c', at: [0, 1.12, 0], rot: [0, 0.35, 0] },
         { g: can(0.12, 0.12, 10), color: '#d8203c', at: [1.28, 1.24, 0], rot: [0, 0, -0.9] },
       ]),
       gloss(k),
@@ -285,21 +290,25 @@ export const looks: Record<string, Look> = {
   },
 
   /** On its side, cap toward the south, where it leaked. */
-  milk(s, k) {
-    const body = s.d - 0.42
+  milk(lain, k) {
+    const s = square(lain)
     const card = std({ color: '#eef4fb', roughness: 0.4 })
-    const m = new THREE.Mesh(new THREE.BoxGeometry(s.w, s.h, body), [card, card, std({ map: A.milkTex(k.F), roughness: 0.4 }), card, card, card])
-    m.position.set(s.x, s.h / 2, s.z - 0.21)
+    const m = new THREE.Mesh(new THREE.BoxGeometry(s.w, s.h, s.d), [card, card, std({ map: A.milkTex(k.F), roughness: 0.4 }), card, card, card])
+    m.position.set(s.x, s.h / 2, s.z)
     k.add(m)
-    // The gable folds in to a seam.
+  },
+
+  /** The top of it, where the carton folds in to a seam: apart, because its edges are not ones to grind. */
+  gable(lain, k) {
+    const s = square(lain)
     const end = new THREE.Shape()
-    end.moveTo(-s.w / 2, 0)
-    end.lineTo(s.w / 2, 0)
+    end.moveTo(-0.36, 0)
+    end.lineTo(0.36, 0)
     end.lineTo(0.05, -0.34)
     end.lineTo(0.05, -0.42)
     end.lineTo(-0.05, -0.42)
     end.lineTo(-0.05, -0.34)
-    const z = s.d / 2 - 0.42
+    const z = -s.d / 2
     stand(
       s,
       k,
@@ -550,7 +559,7 @@ export const kitchen: SceneDef = {
     const color = A.LOOPS[i % 5]
     const body = k.once('toy', () =>
       bake([
-        { g: new THREE.CapsuleGeometry(0.13, 0.1, 3, 11), color: '#ffffff' },
+        { g: new THREE.CapsuleGeometry(0.13, 0.1, 2, 10), color: '#ffffff' },
         { g: new THREE.ConeGeometry(0.045, 0.12, 6, 1, true), color: '#ffffff', at: [-0.08, 0.2, 0], rot: [0, 0, 0.45] },
         { g: new THREE.ConeGeometry(0.045, 0.12, 6, 1, true), color: '#ffffff', at: [0.08, 0.2, 0], rot: [0, 0, -0.45] },
         { g: new THREE.SphereGeometry(0.05, 6, 4), color: '#ffffff', at: [-0.15, -0.02, 0.02] },
@@ -661,7 +670,7 @@ export const kitchen: SceneDef = {
     ]
     const hobMap = A.hobTex(k.F, rings, HOB.w, HOB.d)
     k.flat(hobMap, HOB.x, HOB.z, 0, HOB.w, HOB.d, { roughness: 0.1, transparent: false, alphaTest: 0 })
-    const glow = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.12, 40).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff4a12').multiplyScalar(2.2) }))
+    const glow = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.12, 28).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff4a12').multiplyScalar(2.2) }))
     glow.position.set(kettle.x, 0.02, kettle.z)
     k.add(glow, true, false)
 
@@ -706,7 +715,7 @@ export const kitchen: SceneDef = {
     const cereal = on('cereal')
     const flakes = std({ vertexColors: true, roughness: 0.6 })
     // A mesh for each place they fell, so the ones off the screen are not drawn.
-    const spill = (n: number, x: number, z: number, sx: number, sz: number, dx = 0, dz = 0) => {
+    const spill = (n: number, x: number, z: number, sx: number, sz: number, dx = 0, dz = 0, shadow = true) => {
       const loops: Part[] = []
       for (let i = 0; i < n; i++) {
         const px = x + dx * i + (r() + r() - 1) * sx
@@ -716,16 +725,16 @@ export const kitchen: SceneDef = {
         const up = r() < 0.12
         loops.push({ g: hoop, color: A.LOOPS[Math.floor(r() * 5)], at: [px, under + (up ? 0.1 : 0.036), pz], rot: [up ? 1.35 : (r() - 0.5) * 0.3, r() * 6, up ? r() : 0] })
       }
-      k.add(new THREE.Mesh(bake(loops), flakes))
+      k.add(new THREE.Mesh(bake(loops), flakes), true, shadow)
     }
     const top = cereal.z - cereal.w / 2
-    spill(16, cereal.x, top - 0.55, 1.5, 0.45)
-    spill(9, cereal.x - 2.3, top - 0.1, 1.2, 1.3)
+    spill(13, cereal.x, top - 0.55, 1.5, 0.45)
+    spill(8, cereal.x - 2.3, top - 0.1, 1.2, 1.3)
     spill(5, cereal.x + 2.3, top + 0.2, 0.9, 1.6)
     spill(3, -0.6, -14.6, 1.4, 1.6)
     // And some that go somewhere: into the tray, off its left side to the spoon, and past the jam to the edge.
     const trail = (n: number, x0: number, z0: number, x1: number, z1: number) =>
-      spill(n, x0, z0, 0.16, 0.16, (x1 - x0) / (n - 1), (z1 - z0) / (n - 1))
+      spill(n, x0, z0, 0.16, 0.16, (x1 - x0) / (n - 1), (z1 - z0) / (n - 1), false)
     trail(5, 1.1, 5, 1.3, 3.9)
     trail(8, 0.5, -1.8, -2.7, -4.1)
     trail(7, 5.7, -13.6, 7.2, -11.1)
@@ -753,7 +762,7 @@ export const kitchen: SceneDef = {
     for (const [x, z, rot] of [
       [-6.9, -5.4, 0],
       [-5.9, -6.1, 2],
-      [3.9, -1.9, 4],
+      [4.2, 2.4, 4],
     ])
       k.flat(mark, x, z, rot, 0.86, 0.86, soft)
     k.flat(A.tapeTex(k.F, 'DROP IN HERE', 0), start.x, start.z + 0.9, 0.02, 2.7, 0.5, { roughness: 0.9 })
@@ -778,7 +787,7 @@ export const kitchen: SceneDef = {
         ]),
         36,
         0.035,
-        4,
+        3,
       ),
       std({ color: '#1a1a1e', roughness: 0.5 }),
     )

@@ -46,19 +46,24 @@ export function Tape({ newest }: { newest: string }) {
 
   const load = async () => {
     try {
-      setLog((await (await fetch("/changelog.json")).json()) as Change[])
+      const changes = (await (await fetch("/changelog.json")).json()) as Change[]
+      setLog(changes)
+      markRead(changes[0]?.at ?? newest)
     } catch {
       setLog("failed")
     }
   }
-  const open = () => {
-    ref.current?.showModal()
+  /** The words are on screen: the dot goes, and stays gone. */
+  const markRead = (at: string) => {
     setDot(false)
     try {
-      localStorage.setItem(SEEN, newest)
+      localStorage.setItem(SEEN, at)
     } catch {
-      // As above.
+      // Private mode, as above.
     }
+  }
+  const open = () => {
+    ref.current?.showModal()
     if (!Array.isArray(log)) void load()
   }
   const close = () => ref.current?.close()
@@ -82,7 +87,7 @@ export function Tape({ newest }: { newest: string }) {
         className="sk8-tape"
         aria-labelledby="sk8-tape-title"
         // What was new stops being new once it has been read.
-        onClose={() => setSeen(newest)}
+        onClose={() => Array.isArray(log) && setSeen(log[0]?.at ?? newest)}
         // A tap beside the tape lands on the dialog itself.
         onClick={(e) => e.target === e.currentTarget && close()}
       >
@@ -94,10 +99,10 @@ export function Tape({ newest }: { newest: string }) {
           <div className="sk8-tape-label">
             <h2 id="sk8-tape-title">What&apos;s on this tape</h2>
             {/* It scrolls, so the keyboard has to be able to reach it. */}
-            <div className="sk8-tape-list" tabIndex={0} role="region" aria-label="Changes" aria-live="polite">
-              {log === null && <p>rewinding…</p>}
+            <div className="sk8-tape-list" tabIndex={0} role="region" aria-label="Changes">
+              {log === null && <p role="status">rewinding…</p>}
               {log === "failed" && (
-                <p>
+                <p role="status">
                   The tape is chewed up.{" "}
                   <button type="button" className="underline" onClick={() => void load()}>
                     Try again

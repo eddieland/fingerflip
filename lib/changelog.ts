@@ -48,7 +48,7 @@ export function changesIn(log: string, overrides: Overrides): Change[] {
       const text = pr in overrides ? overrides[pr] : wordsOf(title)
       return text ? [{ at: new Date(at).toISOString(), text }] : []
     })
-    .sort((a, b) => (a.at < b.at ? 1 : -1))
+    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
 }
 
 const git = (args: string[], timeout = 10_000) =>
@@ -64,6 +64,8 @@ let changes: Change[] | undefined
 
 export function readChanges(): Change[] {
   if (changes) return changes
+  // Outside the try: a mistake in the file fails the build, and is not taken for a build without git.
+  const overrides = JSON.parse(readFileSync(path.join(process.cwd(), "changelog.json"), "utf8")) as Overrides
   try {
     if (git(["rev-parse", "--is-shallow-repository"]).trim() === "true") {
       try {
@@ -73,7 +75,7 @@ export function readChanges(): Change[] {
         // Keep what the clone has.
       }
     }
-    changes = changesIn(git(["log", "--no-merges", "--format=%cI%x1f%s"]), JSON.parse(readFileSync(path.join(process.cwd(), "changelog.json"), "utf8")))
+    changes = changesIn(git(["log", "--no-merges", "--format=%cI%x1f%s"]), overrides)
   } catch {
     changes = []
   }

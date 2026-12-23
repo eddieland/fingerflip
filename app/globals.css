@@ -455,6 +455,12 @@ html:has(.sk8) body {
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
+  /* A shadow at whichever end has more, which the paper itself covers once that end is reached. */
+  background:
+    linear-gradient(#f6f2e6 40%, transparent) top / 100% 36px no-repeat local,
+    linear-gradient(transparent, #f6f2e6 60%) bottom / 100% 36px no-repeat local,
+    linear-gradient(rgb(27 42 107 / 0.35), transparent) top / 100% 14px no-repeat scroll,
+    linear-gradient(transparent, rgb(27 42 107 / 0.35)) bottom / 100% 14px no-repeat scroll;
   font-size: 17px;
   line-height: 1.3;
 }

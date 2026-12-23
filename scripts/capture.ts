@@ -247,11 +247,14 @@ const shots: Shot[] = [
   },
 ]
 
-/** Wait in the page until `test` (evaluated there) is true, or throw naming `what` and where the board got to. */
+/**
+ * Wait in the page until `test` (evaluated there) is true, or throw naming `what` and where the board got to. It waits
+ * long, because the game never steps more than 0.05 s a frame: on a slow CI machine a second of it can take 30.
+ */
 function waiter(page: Page) {
   const state = () => page.evaluate(() => (window as unknown as Sk8Window).sk8!.state())
   return (what: string, test: string) =>
-    page.waitForFunction(test, undefined, { timeout: 30_000 }).catch(async () => {
+    page.waitForFunction(test, undefined, { timeout: 90_000 }).catch(async () => {
       throw new Error(`the session never got to "${what}": ${JSON.stringify(await state())}`)
     })
 }
@@ -328,7 +331,7 @@ async function capture(browser: Browser, shot: Shot, view: View): Promise<string
     problems.push(e instanceof Error ? e.message.split("\n")[0] : String(e))
     console.log(`FAIL ${name}`)
   }
-  await page.screenshot({ path: path.join(OUT, `${name}.png`), timeout: 30_000 }).catch(() => problems.push("no screenshot could be taken"))
+  await page.screenshot({ path: path.join(OUT, `${name}.png`), timeout: 90_000 }).catch(() => problems.push("no screenshot could be taken"))
   for (const w of problems.length ? [...new Set(warnings)].slice(0, 12) : []) console.log(`     warning: ${w}`)
   await context.close()
   return problems.map((p) => `${name}: ${p}`)

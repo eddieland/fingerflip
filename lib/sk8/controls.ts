@@ -6,7 +6,7 @@
 
 import type { Hand } from './hand'
 import type { Input } from './sim'
-import { flickAt, TWO_STEP, type Flick } from './tricks'
+import { flickAt, specialFor, TWO_STEP, type Flick } from './tricks'
 
 export type ControlsUi = { stick: HTMLElement; knob: HTMLElement; thumb: HTMLElement; arrow: HTMLElement }
 
@@ -209,7 +209,8 @@ export class Controls {
       const dy = p.y - from.y
       const dist = Math.hypot(dx, dy)
       const turned = this.corner && now - this.corner.t < TWO_STEP * 1000 ? turnedTo(this.trail, this.corner.angle) : null
-      if (turned !== null) {
+      // Only a corner that makes a special: any other hook in a swipe was not meant, and a second trick would be a bail.
+      if (turned !== null && specialFor(flickAt(this.corner!.angle), flickAt(turned))) {
         this.fire(turned)
         this.corner = null
       } else if (this.armed && dist > 30) {

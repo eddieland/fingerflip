@@ -151,12 +151,12 @@ export function linoTex(w: number, d: number) {
           c.lineTo(W, (z + 15) * P)
           c.stroke()
         }
-      const g = c.createLinearGradient(0, 0, 6 * P, 0)
+      const g = c.createLinearGradient(0, 0, 2.4 * P, 0)
       g.addColorStop(0, 'rgba(6,8,18,0.97)')
-      g.addColorStop(0.3, 'rgba(6,8,18,0.72)')
+      g.addColorStop(0.45, 'rgba(6,8,18,0.85)')
       g.addColorStop(1, 'rgba(6,8,18,0)')
       c.fillStyle = g
-      c.fillRect(0, 0, 6 * P, H)
+      c.fillRect(0, 0, 2.4 * P, H)
     }),
   )
 }
@@ -164,7 +164,9 @@ export function linoTex(w: number, d: number) {
 /** The cat, from above, waiting for something to fall. */
 export function catTex() {
   return tex(
-    canvas(320, 384, (c) => {
+    // Drawn small, so that it is as far out of focus as the floor it sits on.
+    canvas(64, 77, (c) => {
+      c.scale(0.2, 0.2)
       c.clearRect(0, 0, 320, 384)
       const shade = c.createRadialGradient(182, 280, 40, 182, 280, 118)
       shade.addColorStop(0, 'rgba(4,6,16,0.75)')
@@ -460,14 +462,14 @@ export function trayTex(curve: boolean) {
       if (curve) {
         // The roll is shaded here, because light from one side alone leaves both ends looking flat.
         const g = c.createLinearGradient(0, 0, w, 0)
-        g.addColorStop(0, '#6f7a85')
-        g.addColorStop(0.3, '#8f9aa5')
+        g.addColorStop(0, '#5d6873')
+        g.addColorStop(0.3, '#7f8b96')
         g.addColorStop(0.62, '#c3cad0')
         g.addColorStop(0.8, '#f1f3f2')
         g.addColorStop(0.86, '#d3d8dc')
         g.addColorStop(1, '#c6ccd1')
         c.fillStyle = g
-      } else c.fillStyle = '#a4aeb6'
+      } else c.fillStyle = '#939fa9'
       c.fillRect(0, 0, w, h)
       for (let i = 0; i < 420; i++) {
         c.fillStyle = r() < 0.5 ? `rgba(255,255,255,${r() * 0.1})` : `rgba(30,36,44,${r() * 0.07})`
@@ -1365,25 +1367,61 @@ export function paperTex(F: Fonts) {
   )
 }
 
-/** "Drop in here", pointing up the counter. */
-export function dropInTex(F: Fonts) {
+/** Masking tape with an arrow at its right-hand end: `turn` is which way it points, clockwise from up the screen. */
+export function tapeTex(F: Fonts, text: string, turn: number) {
   return tex(
     canvas(512, 96, (c, w, h) => {
       c.fillStyle = '#e9dfb8'
       c.fillRect(0, 12, w, h - 24)
       speckle(c, w, h, 800, '#6b5d2a', 0.04, 0.12, 2, 3)
-      label(c, 'DROP IN HERE', w / 2 - 34, h / 2, `44px ${F.marker}`, '#141414', -0.01)
+      label(c, text, w / 2 - 34, h / 2, `44px ${F.marker}`, '#141414', -0.01)
+      c.translate(452, h / 2)
+      c.rotate(turn)
       c.strokeStyle = '#141414'
       c.lineWidth = 8
       c.lineCap = 'round'
       c.lineJoin = 'round'
       c.beginPath()
-      c.moveTo(431, 74)
-      c.lineTo(434, 25)
-      c.moveTo(414, 44)
-      c.lineTo(434, 24)
-      c.lineTo(453, 46)
+      c.moveTo(-2, 25)
+      c.lineTo(1, -24)
+      c.moveTo(-19, -5)
+      c.lineTo(1, -25)
+      c.lineTo(20, -3)
       c.stroke()
+    }),
+  )
+}
+
+/** An exercise book, shut; drawn so that right is up the slope it makes. */
+export function homeworkTex(F: Fonts) {
+  return tex(
+    canvas(360, 320, (c, w, h) => {
+      const g = c.createLinearGradient(0, 0, w, 0)
+      g.addColorStop(0, '#a3242c')
+      g.addColorStop(1, '#ff6a58')
+      c.fillStyle = g
+      c.fillRect(0, 0, w, h)
+      c.fillStyle = 'rgba(40,6,10,0.75)'
+      c.fillRect(0, 0, w, 20)
+      c.translate(w / 2, h / 2)
+      c.rotate(Math.PI / 2)
+      c.fillStyle = '#f6f0dc'
+      c.fillRect(-104, 30, 208, 96)
+      label(c, 'HOMEWORK', 0, 60, `34px ${F.head}`, '#1b1b22')
+      label(c, 'not started', 0, 100, `28px ${F.marker}`, '#2a3f9e', -0.03)
+      // A way up it, in correction fluid.
+      c.strokeStyle = '#fffdf2'
+      c.lineWidth = 20
+      c.lineJoin = 'round'
+      for (const y of [-14, -70]) {
+        c.beginPath()
+        c.moveTo(-72, y)
+        c.lineTo(0, y - 44)
+        c.lineTo(72, y)
+        c.stroke()
+      }
+      c.fillStyle = '#fffdf2'
+      c.fillRect(-h / 2, -w / 2, h, 9)
     }),
   )
 }
@@ -1395,7 +1433,7 @@ export type Foot = { x: number; z: number; w: number; d: number; r: number; roun
  * cloth's sheen, and the front edge worn pale by elbows. Shadows here are hard and point one way; the band is what says
  * a thing touches the counter.
  */
-export function counterTex(feet: Foot[], X: number, Z: number) {
+export function counterTex(feet: Foot[], X: number, Z: number, hob: { x: number; z: number; w: number; d: number }) {
   const P = 48
   return tex(
     canvas(X * 2 * P, Z * 2 * P, (c, w, h) => {
@@ -1415,6 +1453,8 @@ export function counterTex(feet: Foot[], X: number, Z: number) {
           c.stroke()
         }
       }
+      // Not over the hob, which is glass.
+      c.clearRect((hob.x - hob.w / 2 + X) * P, (hob.z - hob.d / 2 + Z) * P, hob.w * P, hob.d * P)
       for (let i = 0; i < 240; i++) {
         c.fillStyle = `rgba(255,248,222,${0.05 + r() * 0.12})`
         ellipse(c, w - 8 - r() * r() * 26, r() * h, 1.5 + r() * 3, 6 + r() * 34)

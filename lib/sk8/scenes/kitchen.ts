@@ -120,10 +120,20 @@ export const looks: Record<string, Look> = {
   tray(s, k) {
     k.quarter(
       s,
-      k.once('tray', () => std({ map: A.trayTex(true), roughness: 0.4, metalness: 0.15 })),
+      k.once('tray', () => std({ map: k.once('curve', () => A.trayTex(true)), roughness: 0.4, metalness: 0.15 })),
       k.once('tray-side', () => std({ color: '#6c7278', roughness: 0.4, metalness: 0.6 })),
     )
     k.coping(s, s.w / 2 - (s.deck ?? 0), 'z', s.d)
+  },
+
+  /** A roasting tin, on its side against the tiles: blue enamel, the same roll as the tray's. */
+  tin(s, k) {
+    k.quarter(s, std({ map: k.once('curve', () => A.trayTex(true)), color: '#6f9be0', roughness: 0.25 }), std({ color: '#1f3a6b', roughness: 0.3 }))
+    k.coping(s, s.w / 2 - (s.deck ?? 0), 'z', s.d)
+  },
+
+  homework(s, k) {
+    k.wedge(s, std({ map: A.homeworkTex(k.F), roughness: 0.6 }), std({ color: '#efe6cf', roughness: 0.9 }), false)
   },
 
   toaster(s, k) {
@@ -180,7 +190,7 @@ export const looks: Record<string, Look> = {
     m.position.set(s.x, s.h / 2, s.z)
     m.rotation.y = 0.35
     k.add(m)
-    const edge = new THREE.Mesh(ring(s.w / 2 - 0.02, 0.025, 32), rim)
+    const edge = new THREE.Mesh(ring(s.w / 2 - 0.02, 0.025, 26), rim)
     edge.position.set(s.x, s.h, s.z)
     k.add(edge, true, false)
   },
@@ -256,7 +266,7 @@ export const looks: Record<string, Look> = {
       s,
       k,
       bake([
-        { g: new THREE.LatheGeometry(profile, 32), color: '#d6dce2' },
+        { g: new THREE.LatheGeometry(profile, 26), color: '#d6dce2' },
         { g: ring(r * 0.5, 0.03), color: '#8d949c', at: [0, 1.36, 0] },
         { g: can(0.13, 0.75, 12, 0.1), color: '#d6dce2', at: [0.98, 1.0, 0], rot: [0, 0, -0.9] },
       ]),
@@ -580,41 +590,43 @@ export const kitchen: SceneDef = {
     wall(9, room.z * 2, -room.x - 4.5, 0, { 0: room.z * 2 })
     wall(room.x * 2 + 9, 9, -4.5, -room.z - 4.5, { 4: room.x * 2 + 9 })
     // The end you start from is the fridge.
-    const fridge = std({ color: '#7f8c94', roughness: 0.5 })
-    const f = new THREE.Mesh(new RoundedBoxGeometry(room.x * 2 + 9, WALL_H, 9, 2, 0.35), fridge)
+    const fridge = std({ color: '#75899a', roughness: 0.5 })
+    const f = new THREE.Mesh(new RoundedBoxGeometry(room.x * 2 + 9, WALL_H, 9, 1, 0.35), fridge)
     f.position.set(-4.5, WALL_H / 2, room.z + 4.5)
     k.add(f, true, false)
     k.flat(A.fridgeTex(k.F), 1.7, room.z + 0.85, 0.03, 3.1, 0.58, { roughness: 0.9, color: '#a8a496' })
 
-    // ---- the front edge: a steel strip, shiny where it has been ground ----
+    // ---- the front edge: a pale strip, bright enough to steer by ----
     const trim = new THREE.Mesh(
       bake([
-        { g: new THREE.BoxGeometry(0.16, 0.34, room.z * 2), color: '#dfe5ea', at: [room.x - 0.05, -0.158, 0] },
-        { g: new THREE.BoxGeometry(0.02, 0.012, room.z * 2), color: '#5f676f', at: [room.x - 0.14, 0.004, 0] },
+        { g: new THREE.BoxGeometry(0.16, 0.34, room.z * 2), color: '#ffffff', at: [room.x - 0.05, -0.158, 0] },
+        // A hard dark line outside it: from above, it is this that says the counter stops.
+        { g: new THREE.PlaneGeometry(0.12, room.z * 2).rotateX(-PI / 2), color: '#05070c', at: [room.x + 0.09, -0.02, 0] },
+        { g: new THREE.PlaneGeometry(0.025, room.z * 2).rotateX(-PI / 2), color: '#3c4a54', at: [room.x - 0.14, 0.014, 0] },
       ]),
-      steel(k),
+      gloss(k),
     )
     k.add(trim, true, false)
 
     // ---- a long way down ----
     const lino = new THREE.Mesh(new THREE.PlaneGeometry(30, 90).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: A.linoTex(30, 90) }))
     lino.position.set(room.x + 15, -DROP, 0)
-    const cat = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.84).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: A.catTex(), transparent: true, color: '#a09aa4' }))
-    cat.position.set(10.1, -DROP + 0.05, 6.5)
+    const cat = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.64).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: A.catTex(), transparent: true, color: '#a09aa4' }))
+    cat.position.set(9.9, -DROP + 0.05, 6.5)
     cat.rotation.y = 0.5
     k.add(lino, true, false)
     k.add(cat, true, false)
     const stool = bake([
-      { g: can(1.7, 0.3, 32), color: '#a3131f', at: [0, 0, 0] },
-      { g: ring(1.7, 0.09, 32), color: '#c7ced5', at: [0, -0.1, 0] },
+      { g: can(1.7, 0.3, 24), color: '#a3131f', at: [0, 0, 0] },
+      { g: ring(1.7, 0.09, 24), color: '#c7ced5', at: [0, -0.1, 0] },
       { g: can(0.09, 0.02, 10), color: '#5e0a12', at: [0, 0.155, 0] },
       // Its legs, splayed, which is how you can tell how far down the floor is.
       ...[0.6, 2.5, 3.8, 5.6].map((a) => {
         const fall = DROP - 2.4
         const out = 1.1
-        return { g: new THREE.CylinderGeometry(0.07, 0.07, Math.hypot(fall, out), 6).rotateZ(Math.atan2(out, fall)).translate(1.3 + out / 2, -fall / 2, 0).rotateY(a), color: '#8d949c' }
+        return { g: new THREE.CylinderGeometry(0.07, 0.07, Math.hypot(fall, out), 4).rotateZ(Math.atan2(out, fall)).translate(1.3 + out / 2, -fall / 2, 0).rotateY(a), color: '#8d949c' }
       }),
-      { g: ring(1.9, 0.06, 24), color: '#8d949c', at: [0, -3.4, 0] },
+      { g: ring(1.9, 0.06, 18), color: '#8d949c', at: [0, -3.4, 0] },
     ])
     for (const z of [14, -11.5]) {
       const m = new THREE.Mesh(stool, gloss(k))
@@ -658,14 +670,14 @@ export const kitchen: SceneDef = {
     for (const r of k.park.rails) if (r.look !== 'edge') feet.push({ x: (r.ax + r.bx) / 2, z: (r.az + r.bz) / 2, w: r.len, d: (r.wide ?? 0.1) * 0.7, r: Math.atan2(-(r.bz - r.az), r.bx - r.ax), a: 0.6 })
     // The tray, the tiles behind and at the far end, and the gap down the side of the fridge.
     feet.push({ x: a.x, z: (a.z + b.z) / 2, w: a.d, d: long, r: 0, hollow: true }, { x: -room.x - 0.5, z: 0, w: 1, d: room.z * 2, r: 0 }, { x: 0, z: -room.z - 0.5, w: room.x * 2, d: 1, r: 0 }, { x: 0, z: room.z + 0.5, w: room.x * 2, d: 1.1, r: 0 })
-    const marks = k.flat(A.counterTex(feet, room.x, room.z), 0, 0, 0, room.x * 2, room.z * 2, { roughness: 0.4, alphaTest: 0.004, depthWrite: false })
+    const marks = k.flat(A.counterTex(feet, room.x, room.z, HOB), 0, 0, 0, room.x * 2, room.z * 2, { roughness: 0.4, alphaTest: 0.004, depthWrite: false })
     // Under every other thing that lies on it.
     marks.renderOrder = -1
 
     // ---- the towel, folded, over the edge ----
     const [t] = k.park.soft
     const flat = room.x - (t.x - t.w / 2) - 0.06
-    const cloth = new THREE.PlaneGeometry(t.d, flat + 2.4, 6, 20)
+    const cloth = new THREE.PlaneGeometry(t.d, flat + 2.4, 6, 14)
     const p = cloth.attributes.position
     for (let i = 0; i < p.count; i++) {
       const across = p.getX(i)
@@ -690,15 +702,15 @@ export const kitchen: SceneDef = {
 
     // ---- loose cereal: poured out of the box, and wherever else it rolled ----
     const r = T.rng(1986)
-    const hoop = new THREE.TorusGeometry(0.075, 0.037, 3, 10).rotateX(PI / 2)
+    const hoop = new THREE.TorusGeometry(0.075, 0.037, 3, 9).rotateX(PI / 2)
     const cereal = on('cereal')
     const flakes = std({ vertexColors: true, roughness: 0.6 })
     // A mesh for each place they fell, so the ones off the screen are not drawn.
-    const spill = (n: number, x: number, z: number, sx: number, sz: number) => {
+    const spill = (n: number, x: number, z: number, sx: number, sz: number, dx = 0, dz = 0) => {
       const loops: Part[] = []
       for (let i = 0; i < n; i++) {
-        const px = x + (r() + r() - 1) * sx
-        const pz = z + (r() + r() - 1) * sz
+        const px = x + dx * i + (r() + r() - 1) * sx
+        const pz = z + dz * i + (r() + r() - 1) * sz
         const under = k.park.heightAt(px, pz)
         if (under > 0.06) continue
         const up = r() < 0.12
@@ -710,9 +722,13 @@ export const kitchen: SceneDef = {
     spill(16, cereal.x, top - 0.55, 1.5, 0.45)
     spill(9, cereal.x - 2.3, top - 0.1, 1.2, 1.3)
     spill(5, cereal.x + 2.3, top + 0.2, 0.9, 1.6)
-    spill(4, 5.6, -6.5, 1.8, 2.2)
-    spill(4, -4.5, 9.4, 1.4, 1)
-    spill(4, -0.6, -14.6, 1.4, 1.6)
+    spill(3, -0.6, -14.6, 1.4, 1.6)
+    // And some that go somewhere: into the tray, off its left side to the spoon, and past the jam to the edge.
+    const trail = (n: number, x0: number, z0: number, x1: number, z1: number) =>
+      spill(n, x0, z0, 0.16, 0.16, (x1 - x0) / (n - 1), (z1 - z0) / (n - 1))
+    trail(5, 1.1, 5, 1.3, 3.9)
+    trail(8, 0.5, -1.8, -2.7, -4.1)
+    trail(7, 5.7, -13.6, 7.2, -11.1)
 
     // ---- lying about ----
     const soft = { alphaTest: 0.01, depthWrite: false }
@@ -721,12 +737,12 @@ export const kitchen: SceneDef = {
     k.flat(A.flourTex(), -3.7, 16, 0.2, 5.2, 5.2, { roughness: 1, ...soft })
     k.flat(A.slipTex(k.F), 4.9, -9.4, -0.22, 2.1, 2.76)
     k.flat(A.placematTex(k.F), 1.5, -17.2, 0.05, 4.4, 3.15, { roughness: 0.85 })
-    k.flat(A.paperTex(k.F), 5.4, 16.9, -0.16, 2.9, 3.75, { roughness: 0.95 })
+    k.flat(A.paperTex(k.F), -1.5, 15.9, 0.12, 2.9, 3.75, { roughness: 0.95 })
     k.flat(A.noteTex(k.F), -1, 12.6, 0.14, 0.95, 0.95, { roughness: 0.9 })
     k.flat(A.fruitTex(k.F), 4.0, 6.2, 0.5, 0.42, 0.42, { roughness: 0.3 })
     const crumbs = k.once('crumbs', () => A.crumbTex(4, '#c98a3c', 'rgba(70,34,8,0.55)'))
     for (const [x, z, rot, w] of [
-      [3.0, -3.4, 0, 1.9],
+      [4, -3.4, 0, 1.9],
       [0.3, -11, 1.2, 1.8],
       [-3.1, 3.6, 2.2, 1.7],
       [-6.2, 7.9, 0.6, 1.4],
@@ -740,7 +756,11 @@ export const kitchen: SceneDef = {
       [3.9, -1.9, 4],
     ])
       k.flat(mark, x, z, rot, 0.86, 0.86, soft)
-    k.flat(A.dropInTex(k.F), start.x, start.z + 0.9, 0.02, 2.7, 0.5, { roughness: 0.9 })
+    k.flat(A.tapeTex(k.F, 'DROP IN HERE', 0), start.x, start.z + 0.9, 0.02, 2.7, 0.5, { roughness: 0.9 })
+
+    const down = A.tapeTex(k.F, 'LONG WAY DOWN', PI / 2)
+    k.flat(down, 4.9, 14.3, 0.05, 2.7, 0.5, { roughness: 0.9 })
+    k.flat(down, 5.4, -7.2, -0.04, 2.7, 0.5, { roughness: 0.9 })
 
     // ---- the toaster's cord, and the socket it goes to ----
     const toaster = on('toaster')
@@ -756,7 +776,7 @@ export const kitchen: SceneDef = {
           new THREE.Vector3(-7.5, 0.12, toaster.z - 1.4),
           new THREE.Vector3(-7.8, 1.5, toaster.z - 1.4),
         ]),
-        56,
+        36,
         0.035,
         4,
       ),

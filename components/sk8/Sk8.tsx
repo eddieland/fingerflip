@@ -717,7 +717,7 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
             </div>
             <div className="sk8-list mt-2">{goalList(look)}</div>
             <button type="button" className="sk8-btn sk8-btn-hot mt-4 w-full text-[34px]" disabled={moving || !isOpen(save, shownPlace)} onClick={() => travel(look, play)}>
-              {moving ? "On the way…" : isOpen(save, shownPlace) ? "Skate here" : `Do ${shownPlace.needs - total} more goals`}
+              {moving ? "On the way…" : isOpen(save, shownPlace) ? "Skate here" : `Do ${shownPlace.needs - total} more goal${shownPlace.needs - total === 1 ? "" : "s"}`}
             </button>
           </div>
         </div>

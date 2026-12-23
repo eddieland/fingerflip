@@ -155,6 +155,7 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
     /** A strip of tape under the score: a goal done, an item found. One at a time, and none of them missed. */
     const notes: [string, string][] = []
     let noting: ReturnType<typeof setTimeout> | null = null
+    let told = 0
     const showNote = () => {
       const el = goalEl.current
       const next = notes.shift()
@@ -196,7 +197,10 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
               replay(bankEl.current, "sk8-bank")
             }
           },
-          stoked: () => note("Stoked! Flick two ways fast", "stoked"),
+          // What to do about it is only news the first few times; the meter and the noise say the rest.
+          stoked: () => {
+            if (told++ < 3) note("Stoked! Flick two ways fast", "stoked")
+          },
           bail(lost, fell) {
             if (bailEl.current) {
               const word = fell ? "TIMBER!" : "BAIL!"

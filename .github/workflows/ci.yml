@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   # The same checks Vercel's build makes, run before a merge: a lockfile out of step with package.json or a type error
-  # fails here first. Then three that Vercel does not make: the physics tests, a bot that skates the room and fails if
+  # fails here first. Then three that Vercel does not make: the physics tests, a bot that skates every place and fails if
   # the board ends up inside something, and a look at the game's WebGL canvas in headless Chromium (blank, throwing, or
   # too many draw calls).
   check:

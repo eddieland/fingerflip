@@ -5,9 +5,12 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { heightAt, ROOM, solids } from './park'
+import { buildPark } from './park'
+import { bedroom } from './places/bedroom'
 import { freshSave, statsFor } from './progress'
 import { Sim, type Input } from './sim'
+
+const { heightAt, room: ROOM, solids } = buildPark(bedroom)
 
 /** The game steps twice a frame at 60 frames a second. */
 const DT = 1 / 120
@@ -416,4 +419,85 @@ test('a new session starts clean but does not repeat the last one’s tumbles', 
   assert.equal(sim.score, 0)
   assert.equal(sim.mode, 'ride')
   assert.notDeepEqual(bail(), first)
+})
+
+// ---- sides that are a drop ----
+
+/** A bare counter top: walls at the back and the ends, nothing at the front (south). */
+const counter = buildPark({
+  room: { x: 8, z: 4 },
+  drops: ['s'],
+  start: { x: 0, z: 0, heading: 0 },
+  solids: [
+    { id: 'a', shape: 'box', x: -2, z: 0, r: 0, w: 1.6, d: 2, h: 0.3, look: 'none', edges: 'all' },
+    { id: 'b', shape: 'box', x: 1, z: 0, r: 0, w: 1.6, d: 2, h: 0.3, look: 'none' },
+  ],
+  rails: [{ id: 'front', look: 'edge', ax: -7, az: 3.95, ay: 0, bx: 7, bz: 3.95, by: 0 }],
+  gaps: [{ name: 'A to B', pts: 300, from: ['a'], to: ['b'] }],
+})
+
+function onCounter(at: { x: number; z: number; heading: number; s: number }) {
+  const sim = new Sim(statsFor(freshSave().equipped), 1, counter)
+  Object.assign(sim, at)
+  sim.y = counter.heightAt(at.x, at.z)
+  const log: string[] = []
+  const run = (secs: number, inp: Partial<Input> = {}) => {
+    for (let i = 0; i < secs * 120; i++) {
+      sim.step(DT, { ...IDLE, ...inp, release: !!inp.release && i === 0 })
+      for (const e of sim.events) log.push(e.t === 'trick' ? e.name : e.t === 'bail' && e.fell ? 'fell' : e.t)
+      sim.events.length = 0
+    }
+  }
+  return { sim, log, run }
+}
+
+test('rolled square off a drop at speed, the board falls, loses the combo and is handed back where it last rolled safely', () => {
+  const { sim, log, run } = onCounter({ x: 5, z: 1, heading: Math.PI, s: 4.5 })
+  run(1.2, { sz: 1 })
+  assert.deepEqual(log, ['fell'])
+  assert.ok(sim.y < -0.5, 'it is falling')
+  run(1)
+  assert.equal(sim.mode, 'ride')
+  assert.equal(sim.y, 0)
+  assert.ok(sim.z > 1.5 && sim.z < 2.9, `handed back at ${sim.z}`)
+})
+
+test('at a drop, a board rolled gently or at a slant runs along the edge', () => {
+  for (const [heading, s] of [
+    [Math.PI, 1.8],
+    [Math.PI * 0.6, 4.5],
+  ]) {
+    const { sim, log, run } = onCounter({ x: 0, z: 2.5, heading, s })
+    run(1.2)
+    assert.deepEqual(log, [])
+    assert.ok(sim.z <= 4 && sim.y === 0, `at ${sim.z}`)
+  }
+})
+
+test('the edge of a drop can be ground', () => {
+  const { log, run } = onCounter({ x: -6, z: 3.6, heading: EAST, s: 4 })
+  run(0.02, { release: true })
+  run(0.25, { sx: 0.6, sz: 0.3 })
+  run(0.5, { hold: true, sx: 1 })
+  assert.ok(log.includes('Nosegrind'), log.join(' '))
+  assert.ok(!log.includes('fell'))
+})
+
+test('a named transfer pays once a combo, for leaving one thing and landing on the other', () => {
+  const { sim, log, run } = onCounter({ x: -2, z: 0, heading: EAST, s: 4.2 })
+  run(0.02, { release: true })
+  let entries: { name: string; from?: string; to?: string }[] = []
+  for (let i = 0; i < 200 && !entries.length; i++) {
+    sim.step(DT, i === 20 ? { ...IDLE, flick: 'l' } : IDLE)
+    for (const e of sim.events) if (e.t === 'bank') entries = e.entries
+    sim.events.length = 0
+  }
+  assert.deepEqual(
+    entries.map((e) => [e.name, e.from, e.to]),
+    [
+      ['Kickflip', 'a', 'b'],
+      ['A to B', 'a', 'b'],
+    ],
+  )
+  assert.ok(!log.includes('bail'))
 })

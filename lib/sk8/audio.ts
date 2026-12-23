@@ -11,15 +11,19 @@
 
 const midi = (m: number) => 440 * Math.pow(2, (m - 69) / 12)
 
-// E, B, C#m, A: the only four chords there were in 2003.
-const ROOTS = [40, 47, 49, 45]
-const LEAD = [
-  [71, 0, 68, 71, 0, 76, 0, 71],
-  [71, 0, 66, 71, 0, 75, 73, 71],
-  [73, 0, 68, 73, 0, 76, 0, 73],
-  [73, 0, 69, 73, 76, 0, 78, 76],
-]
-const STEP = 60 / 172 / 2
+/** How wheels sound on something: how loud, and the pitch of the noise from a crawl to flat out. */
+export type Surface = { vol: number; from: number; to: number }
+
+/** The band's four bars. Each root is a bar's chord (a MIDI note), and each row of the lead is that bar's eight quavers (0 is a rest). */
+export type Song = { bpm: number; roots: number[]; lead: number[][] }
+
+export type PlaceSound = {
+  roll: { floor: Surface; soft: Surface }
+  song: Song
+  /** What the place itself sounds like (rain, a clock): start it into `out`, at a steady level a little under the wheels, and return what stops it. `noise` is two seconds of white noise to loop. */
+  air?: (ctx: AudioContext, out: AudioNode, noise: AudioBuffer) => () => void
+}
+
 // How far ahead of the context's clock a sound is scheduled. By the time the
 // audio thread sees an envelope, currentTime has already moved on (further on
 // a phone, which renders in bigger chunks), and an envelope that starts in the
@@ -49,6 +53,9 @@ export class Audio {
   sound = 0.6
   music = 0.6
   private playing = false
+  private place: PlaceSound | null = null
+  private airOff: (() => void) | null = null
+  private airGain!: GainNode
 
   /** Call from a tap. Safe to call again. */
   unlock() {
@@ -120,6 +127,10 @@ export class Audio {
     gf.Q.value = 3.5
     this.grindFilter = gf
     this.grindGain = loop(gf)
+    this.airGain = ctx.createGain()
+    this.airGain.gain.value = 0
+    this.airGain.connect(this.sfx)
+    this.startAir()
     this.apply()
   }
 
@@ -129,6 +140,7 @@ export class Audio {
     this.sfxVol.gain.setTargetAtTime(gainFor(this.sound), t, 0.03)
     this.bandVol.gain.setTargetAtTime(gainFor(this.music), t, 0.03)
     this.band.gain.setTargetAtTime(this.music > 0 && this.playing ? 0.9 : 0, t, 0.15)
+    this.airGain.gain.setTargetAtTime(this.playing ? 1 : 0, t, 0.4)
     const want = this.music > 0 && this.playing
     if (want && !this.timer) {
       this.nextT = t + 0.08
@@ -137,6 +149,19 @@ export class Audio {
       clearInterval(this.timer)
       this.timer = null
     }
+  }
+
+  /** Sound like this place from now on. */
+  at(place: PlaceSound) {
+    this.place = place
+    this.step = 0
+    this.startAir()
+  }
+
+  private startAir() {
+    this.airOff?.()
+    this.airOff = null
+    if (this.ctx && this.place?.air) this.airOff = this.place.air(this.ctx, this.airGain, this.noise)
   }
 
   /** The two volumes, each 0 to 1. */
@@ -163,6 +188,8 @@ export class Audio {
     for (const ev of ['pointerup', 'touchend', 'keydown'] as const) window.removeEventListener(ev, this.wake)
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    this.airOff?.()
+    this.airOff = null
     if (this.ctx && this.ctx.state !== 'closed') void this.ctx.close()
     this.ctx = null
   }
@@ -204,12 +231,13 @@ export class Audio {
   }
 
   /** Every frame: how fast the wheels are turning, and on what. */
-  roll(speed: number, rug: boolean, rolling: boolean) {
-    if (!this.ctx) return
+  roll(speed: number, soft: boolean, rolling: boolean) {
+    if (!this.ctx || !this.place) return
     const t = this.ctx.currentTime
     const v = rolling ? Math.min(1, speed / 6) : 0
-    this.rollGain.gain.setTargetAtTime(v * (rug ? 0.1 : 0.3), t, 0.04)
-    this.rollFilter.frequency.setTargetAtTime(rug ? 260 : 500 + v * 1500, t, 0.05)
+    const on = soft ? this.place.roll.soft : this.place.roll.floor
+    this.rollGain.gain.setTargetAtTime(v * on.vol, t, 0.04)
+    this.rollFilter.frequency.setTargetAtTime(on.from + v * (on.to - on.from), t, 0.05)
   }
 
   grind(on: boolean) {
@@ -266,6 +294,24 @@ export class Audio {
     for (let i = 0; i <= top; i++) this.tone(midi(76 + [0, 4, 7, 12, 16][i]), midi(76 + [0, 4, 7, 12, 16][i]), 0.14, 0.2, 'square', i * 0.055)
   }
 
+  /** Something picked up: a rising ping for each. */
+  item(n: number) {
+    const f = midi(76 + [0, 2, 4, 7, 9, 12][Math.min(5, n - 1)])
+    this.tone(f, f, 0.12, 0.3, 'triangle')
+    this.tone(f * 2, f * 2, 0.3, 0.16, 'sine', 0.05)
+  }
+
+  /** A goal done: a stamp, then three notes up. */
+  goal() {
+    this.burst(500, 0.8, 0.09, 0.8, 'lowpass')
+    ;[64, 68, 71, 76].forEach((n, i) => this.tone(midi(n), midi(n), 0.2, 0.26, 'square', 0.05 + i * 0.07))
+  }
+
+  /** The secret: a run of odd little bells. */
+  secret() {
+    ;[76, 82, 79, 85, 88, 94].forEach((n, i) => this.tone(midi(n), midi(n), 0.4, 0.2, 'sine', i * 0.09))
+  }
+
   buy() {
     this.tone(midi(83), midi(83), 0.08, 0.25, 'square')
     this.tone(midi(88), midi(88), 0.3, 0.25, 'square', 0.08)
@@ -287,11 +333,12 @@ export class Audio {
 
   private schedule() {
     const ctx = this.ctx
-    if (!ctx) return
+    if (!ctx || !this.place) return
+    const quaver = 60 / this.place.song.bpm / 2
     while (this.nextT < ctx.currentTime + 0.18) {
-      this.playStep(this.step, this.nextT - ctx.currentTime)
+      this.playStep(this.place.song, quaver, this.step, this.nextT - ctx.currentTime)
       this.step = (this.step + 1) % 128
-      this.nextT += STEP
+      this.nextT += quaver
     }
   }
 
@@ -341,11 +388,11 @@ export class Audio {
     else hit(5200, 'highpass', 0.9, 0.16)
   }
 
-  private playStep(step: number, at: number) {
+  private playStep(song: Song, quaver: number, step: number, at: number) {
     const bar = Math.floor(step / 8)
     const s = step % 8
     const chorus = bar >= 8
-    const root = ROOTS[bar % 4]
+    const root = song.roots[bar % 4]
     // Drums.
     if (s === 0 || s === 4 || (chorus && s === 5) || (!chorus && s === 3 && bar % 2 === 1)) this.drum('kick', at)
     if (s === 2 || s === 6) this.drum('snare', at)
@@ -353,14 +400,14 @@ export class Audio {
     this.drum(step % 64 === 0 ? 'crash' : 'hat', at)
     // Guitar: palm-muted in the verse, wide open in the chorus.
     if (chorus) {
-      if (s === 0 || s === 3 || s === 5 || s === 6) this.guitar(root, at, STEP * (s === 0 ? 2.6 : 1.7), 2600, 0.16)
-    } else this.guitar(root, at, STEP * 0.62, s % 4 === 0 ? 1300 : 760, s % 4 === 0 ? 0.17 : 0.13)
+      if (s === 0 || s === 3 || s === 5 || s === 6) this.guitar(root, at, quaver * (s === 0 ? 2.6 : 1.7), 2600, 0.16)
+    } else this.guitar(root, at, quaver * 0.62, s % 4 === 0 ? 1300 : 760, s % 4 === 0 ? 0.17 : 0.13)
     // Bass.
-    this.tone(midi(root - 12), midi(root - 12), STEP * 0.9, 0.2, 'triangle', at, this.band)
+    this.tone(midi(root - 12), midi(root - 12), quaver * 0.9, 0.2, 'triangle', at, this.band)
     // The lead: only when the chorus comes round.
     if (chorus) {
-      const n = LEAD[bar % 4][s]
-      if (n) this.tone(midi(n), midi(n), STEP * 1.5, 0.05, 'square', at, this.band)
+      const n = song.lead[bar % 4][s]
+      if (n) this.tone(midi(n), midi(n), quaver * 1.5, 0.05, 'square', at, this.band)
     }
   }
 }

@@ -18,7 +18,8 @@
 // edge of a ledge, the underside clips it and hops (`clip`) rather than
 // passing through.
 
-import { clears, gradeAt, heightAt, onRug, perch, rails, solids, START, wall, type Contact, type Rail } from './park'
+import { buildPark, clears, covers, type Contact, type Park, type Rail } from './park'
+import { bedroom } from './places/bedroom'
 import type { Stats } from './progress'
 import { flickTricks, grinds, type Flick, type GrindKind, type Trick } from './tricks'
 
@@ -43,15 +44,25 @@ export type Input = {
 export type SimEvent =
   | { t: 'pop' }
   | { t: 'land'; hard: number; sketchy: boolean }
-  | { t: 'bail'; lost: number }
+  /** `fell`: off a side of the place that is a drop. */
+  | { t: 'bail'; lost: number; fell?: boolean }
   | { t: 'trick'; name: string; pts: number }
-  | { t: 'bank'; pts: number; mult: number }
+  | { t: 'bank'; pts: number; mult: number; entries: ComboEntry[] }
   | { t: 'grind'; on: boolean }
   | { t: 'manual' }
   | { t: 'bonk'; speed: number }
   | { t: 'kick' }
 
-export type ComboEntry = { name: string; pts: number }
+export type ComboEntry = {
+  name: string
+  pts: number
+  /** The ids of what the board left for it and what it came down on (a solid, a rail, or `floor`). A grind or a manual is both on one thing. */
+  from?: string
+  to?: string
+  /** For one that is held: which it is, and how long it lasted. */
+  held?: 'grind' | 'manual'
+  secs?: number
+}
 
 export const G = 16
 const TAU = Math.PI * 2
@@ -78,6 +89,14 @@ const COAST_RUG = 2.2
 export const TUMBLE = 0.55
 export const BAIL = 0.9
 
+/** Rolled off a drop slower than this, the wheels catch on its edge and the board runs along it. */
+const HOLD = 2.4
+/** This far below the edge it went over, a falling board is gone. */
+const GONE = 0.7
+
+/** The place a sim skates when it is not told another. */
+const HOME = buildPark(bedroom)
+
 const hit: Contact = { nx: 0, nz: 0, depth: 0, top: 0, solid: null }
 
 export const wrap = (a: number) => {
@@ -88,10 +107,10 @@ export const wrap = (a: number) => {
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v)
 
 export class Sim {
-  x = START.x
-  z = START.z
-  y = 0
-  heading = START.heading
+  x: number
+  z: number
+  y: number
+  heading: number
   /** Speed along the heading while rolling; negative is tail first. */
   s = 0
   vx = 0
@@ -153,6 +172,10 @@ export class Sim {
   private tumbleV = { x: 0, y: 0, z: 0 }
 
   combo: ComboEntry[] = []
+  /** What the board last left the ground (or a rail) on, how much of the combo was already there, and whether it has touched anything since. */
+  private left = { on: 'floor', at: 0, clean: false }
+  /** The last place it rolled well clear of every drop: where the hand puts a board that has gone over one. */
+  private safe: { x: number; z: number; heading: number }
   private landT = -1
   private gapsDone = new Set<string>()
   score = 0
@@ -173,11 +196,19 @@ export class Sim {
   constructor(
     public stats: Stats,
     private seed = 2003,
-  ) {}
+    readonly park: Park = HOME,
+  ) {
+    const { x, z, heading } = park.start
+    this.x = x
+    this.z = z
+    this.y = park.heightAt(x, z)
+    this.heading = heading
+    this.safe = { x, z, heading }
+  }
 
   /** A fresh session. The random numbers carry on, so a second session's bails differ from the first's. */
   reset() {
-    Object.assign(this, new Sim(this.stats, this.seed))
+    Object.assign(this, new Sim(this.stats, this.seed, this.park))
   }
 
   /** The next random number, 0 to 1 (mulberry32). */
@@ -221,7 +252,7 @@ export class Sim {
     this.score += pts
     this.tricksLanded += this.combo.length
     if (pts > this.bestCombo) this.bestCombo = pts
-    this.events.push({ t: 'bank', pts, mult: this.combo.length })
+    this.events.push({ t: 'bank', pts, mult: this.combo.length, entries: this.combo })
     this.combo = []
     this.gapsDone.clear()
     this.manualN = 0
@@ -303,7 +334,7 @@ export class Sim {
     if (inp.kick && !this.manual) this.kick(inp)
     const carried = this.carry(dt, inp)
     // Wheels on the floorboards roll a long way; the rug soaks a board up. Faster than the wheels go, a kick wears off.
-    const rug = onRug(this.x, this.z) && this.y < 0.01
+    const rug = this.park.isSoft(this.x, this.z) && this.y < 0.01
     const over = Math.max(0, Math.abs(this.s) - st.speed)
     const drag = carried ? 0 : ((steering && !this.manual ? 0.3 : this.manual ? 1.2 : rug ? COAST_RUG : COAST) + over * OVER) * dt
     this.s -= Math.sign(this.s) * Math.min(Math.abs(this.s), drag)
@@ -314,8 +345,8 @@ export class Sim {
 
     // Gravity along a slope.
     const e = 0.18
-    const hF = heightAt(this.x + fx * e, this.z + fz * e)
-    const hB = heightAt(this.x - fx * e, this.z - fz * e)
+    const hF = this.park.heightAt(this.x + fx * e, this.z + fz * e)
+    const hB = this.park.heightAt(this.x - fx * e, this.z - fz * e)
     if (Math.abs(hF - this.y) < 0.25 && Math.abs(hB - this.y) < 0.25) {
       const g = (hF - hB) / (2 * e)
       this.s -= ((G * g) / (1 + g * g)) * dt
@@ -344,6 +375,7 @@ export class Sim {
     if (this.manual && this.manualEntry) {
       this.manualT += dt
       this.manualEntry.pts += 130 * dt
+      this.manualEntry.secs = this.manualT
       if (Math.abs(this.s) < 0.5) {
         this.manual = 0
         this.landT = 0.01
@@ -385,9 +417,10 @@ export class Sim {
         if (fresh && into > 1.2) this.events.push({ t: 'bonk', speed: before })
       }
     }
+    if (this.park.drops.length) this.brink(fx, fz, dt, pressing)
     const nx = this.x
     const nz = this.z
-    const hN = heightAt(nx, nz)
+    const hN = this.park.heightAt(nx, nz)
     if (hN - this.y > STEP_UP) {
       // Still a step too tall under the middle: stay put.
       this.x = ox
@@ -398,11 +431,11 @@ export class Sim {
     }
     if (this.y + this.vyG * dt - hN > 0.05) {
       this.y += this.vyG * dt
-      this.takeoff(fx * this.s, fz * this.s, this.vyG, false)
+      this.takeoff(fx * this.s, fz * this.s, this.vyG, false, ox, oz)
       return
     }
     // How fast the slope is carrying the board up, for when it runs out. The edge of a step is not a slope.
-    this.vyG = gradeAt(nx, nz, fx, fz) * this.s
+    this.vyG = this.park.gradeAt(nx, nz, fx, fz) * this.s
     this.y = hN
   }
 
@@ -427,7 +460,7 @@ export class Sim {
       let nx = 0
       let nz = 0
       for (const o of DISCS) {
-        if (!wall(this.x, this.z, this.x + fx * o, this.z + fz * o, DISC + SKIN, y, step, hit)) continue
+        if (!this.park.wall(this.x, this.z, this.x + fx * o, this.z + fz * o, DISC + SKIN, y, step, hit)) continue
         if (pass === 0) {
           sx += hit.nx * hit.depth
           sz += hit.nz * hit.depth
@@ -466,6 +499,39 @@ export class Sim {
     this.wallN.z = sz / l
     this.wallT = 0
     return true
+  }
+
+  /**
+   * At a side that is a drop. Rolled at it gently (or at a slant), the wheels catch on the edge and the board runs along
+   * it, as it would along a wall; only square on and at speed does it go over. `safe` is kept up here too.
+   */
+  private brink(fx: number, fz: number, dt: number, pressing: boolean) {
+    const { room } = this.park
+    if (!this.park.over(this.x, this.z)) {
+      const clear = 1.2
+      if (this.y > -0.01 && !this.park.over(this.x + clear, this.z) && !this.park.over(this.x - clear, this.z) && !this.park.over(this.x, this.z + clear) && !this.park.over(this.x, this.z - clear)) {
+        this.safe.x = this.x
+        this.safe.z = this.z
+        this.safe.heading = this.heading
+      }
+      return
+    }
+    const ix = this.x > room.x ? -1 : this.x < -room.x ? 1 : 0
+    const iz = this.z > room.z ? -1 : this.z < -room.z ? 1 : 0
+    const l = Math.hypot(ix, iz)
+    const nx = ix / l
+    const nz = iz / l
+    const dot = fx * nx + fz * nz
+    if (-dot * this.s >= HOLD) return
+    this.x = clamp(this.x, -room.x, room.x)
+    this.z = clamp(this.z, -room.z, room.z)
+    this.wallN.x = nx
+    this.wallN.z = nz
+    this.wallT = 0
+    this.s *= 1 - Math.min(1, 10 * dot * dot * dt)
+    const ax = fx - dot * nx
+    const az = fz - dot * nz
+    if (!pressing && Math.hypot(ax, az) > 0.2) this.heading = wrap(this.heading + clamp(wrap(Math.atan2(ax, -az) - Math.atan2(fx, -fz)), -7 * dt, 7 * dt))
   }
 
   /**
@@ -533,7 +599,9 @@ export class Sim {
     this.manualT = 0
     this.manualLimit = this.stats.balance * Math.pow(0.85, this.manualN)
     this.manualN++
+    const on = this.park.solidAt(this.x, this.z)?.id ?? 'floor'
     this.manualEntry = this.add(nose ? 'Nose Manual' : 'Manual', 50)
+    Object.assign(this.manualEntry, { from: on, to: on, held: 'manual', secs: 0 })
     this.events.push({ t: 'manual' })
   }
 
@@ -542,7 +610,8 @@ export class Sim {
     this.takeoff(Math.sin(this.heading) * this.s, -Math.cos(this.heading) * this.s, this.stats.pop + Math.max(0, this.vyG), true)
   }
 
-  private takeoff(vx: number, vz: number, vy: number, popped: boolean) {
+  /** Leave the ground (or the rail) with this velocity, from (x, z): a board rolling off something is already past its edge. */
+  private takeoff(vx: number, vz: number, vy: number, popped: boolean, x = this.x, z = this.z) {
     this.mode = 'air'
     this.vx = vx
     this.vz = vz
@@ -555,7 +624,24 @@ export class Sim {
     this.assist = false
     this.manual = 0
     this.vyG = 0
+    this.left.on = this.rail ? this.rail.id : (this.park.solidAt(x, z)?.id ?? 'floor')
+    this.left.at = this.combo.length
+    this.left.clean = true
     if (this.combo.length) this.landT = -1
+  }
+
+  /** Down on something, or locked on to it: say so on every trick done on the way, and pay for a named transfer. */
+  private arrive(on: string) {
+    const { left } = this
+    if (left.clean && this.airT > 0.15) {
+      for (const g of this.park.gaps) {
+        if (this.gapsDone.has(g.name) || !covers(g.from, left.on) || !covers(g.to, on)) continue
+        this.gapsDone.add(g.name)
+        this.add(g.name, g.pts)
+      }
+    }
+    for (let i = left.at; i < this.combo.length; i++) Object.assign(this.combo[i], { from: left.on, to: on })
+    left.clean = false
   }
 
   // ---- flip tricks ----
@@ -652,9 +738,9 @@ export class Sim {
       }
     }
     if (this.vy < -CLIP_SPEED && this.clip(ny, inp)) return
-    const hN = heightAt(this.x, this.z)
+    const hN = this.park.heightAt(this.x, this.z)
     if (ny <= hN) {
-      if (hN - ny < STEP_AIR || heightAt(ox, oz) >= hN - 0.05) {
+      if (hN - ny < STEP_AIR || this.park.heightAt(ox, oz) >= hN - 0.05) {
         this.y = hN
         this.land(inp)
         return
@@ -664,7 +750,7 @@ export class Sim {
       this.z = oz
       this.vx *= -0.3
       this.vz *= -0.3
-      const h0 = heightAt(ox, oz)
+      const h0 = this.park.heightAt(ox, oz)
       if (ny <= h0) {
         this.y = h0
         this.land(inp)
@@ -672,6 +758,7 @@ export class Sim {
       }
     }
     this.y = ny
+    if (this.park.drops.length && ny < -GONE) this.bail(true)
   }
 
   /**
@@ -688,7 +775,7 @@ export class Sim {
     let nz = 0
     let over = false
     for (const o of DISCS) {
-      if (!perch(this.x, this.z, this.x + fx * o, this.z + fz * o, this.y, ny, STEP_AIR, skip, hit) || hit.top <= top) continue
+      if (!this.park.perch(this.x, this.z, this.x + fx * o, this.z + fz * o, this.y, ny, STEP_AIR, skip, hit) || hit.top <= top) continue
       top = hit.top
       nx = hit.nx
       nz = hit.nz
@@ -702,6 +789,7 @@ export class Sim {
       return true
     }
     this.events.push({ t: 'bonk', speed: -this.vy })
+    this.left.clean = false
     this.vy = Math.max(1.4, -this.vy * 0.3)
     // A board that is right over a rail is tipped off its near side; one with no speed slides back off the edge.
     const out = this.vx * nx + this.vz * nz
@@ -729,7 +817,7 @@ export class Sim {
 
   /** A rail (not the one just left) within `reach` of x, z, between `under` below y and `over` above it. */
   private railUnder(x: number, z: number, y: number, reach: number, over: number, under: number): Rail | null {
-    for (const r of rails) {
+    for (const r of this.park.rails) {
       if (r === this.lastRail && this.railCool > 0) continue
       const dx = r.bx - r.ax
       const dz = r.bz - r.az
@@ -780,7 +868,9 @@ export class Sim {
     this.railSpeed = Math.max(Math.abs(along), 2.6)
     this.grind = kind
     this.grindT = 0
+    this.arrive(r.id)
     this.grindEntry = this.add(kind.name, kind.pts)
+    Object.assign(this.grindEntry, { from: r.id, to: r.id, held: 'grind', secs: 0 })
     this.railOff.x = this.x - (r.ax + (r.bx - r.ax) * t)
     this.railOff.y = this.y - (r.ay + (r.by - r.ay) * t)
     this.railOff.z = this.z - (r.az + (r.bz - r.az) * t)
@@ -797,6 +887,7 @@ export class Sim {
     this.railT += (this.railDir * this.railSpeed * dt) / r.len
     this.grindEntry.pts += 170 * dt
     this.grindT += dt
+    this.grindEntry.secs = this.grindT
     // Its velocity is the rail's, for whatever draws it (the camera leads it, the sparks fly back off it).
     this.vx = ux * this.railSpeed
     this.vz = uz * this.railSpeed
@@ -830,10 +921,10 @@ export class Sim {
     this.events.push({ t: 'grind', on: false })
     this.lastRail = r
     this.railCool = 0.35
+    this.takeoff(vx, vz, vy, hop)
     this.rail = null
     this.grind = null
     this.grindTilt = 0
-    this.takeoff(vx, vz, vy, hop)
     this.assist = true
     if (inp.flick) this.startTrick(inp.flick)
   }
@@ -852,13 +943,14 @@ export class Sim {
     this.queued = null
     this.spinEntry()
     if (this.airT > 0.3) {
-      for (const s of solids) {
+      for (const s of this.park.solids) {
         if (!s.gap || this.gapsDone.has(s.gap.name) || !clears(s, this.tx, this.tz, this.x, this.z)) continue
         this.gapsDone.add(s.gap.name)
         this.add(s.gap.name, s.gap.pts)
       }
     }
     if (this.popped && !this.combo.length && this.airT > 0.3) this.add('Ollie', 25)
+    this.arrive(this.park.solidAt(this.x, this.z)?.id ?? 'floor')
 
     const sp = Math.hypot(this.vx, this.vz)
     let sketchy = false
@@ -874,13 +966,13 @@ export class Sim {
     if (this.combo.length) this.landT = 0.16
   }
 
-  private bail() {
+  private bail(fell = false) {
     const lost = this.comboTotal()
     if (this.mode === 'ride') {
       this.vx = Math.sin(this.heading) * this.s
       this.vz = -Math.cos(this.heading) * this.s
       this.vy = 2.2
-    } else this.vy = Math.max(this.vy, 1.6)
+    } else if (!fell) this.vy = Math.max(this.vy, 1.6)
     this.combo = []
     this.gapsDone.clear()
     this.manual = 0
@@ -894,7 +986,7 @@ export class Sim {
     this.flipA = this.shuvA = this.wrapA = 0
     const r = () => (this.random() - 0.5) * 2
     this.tumbleV = { x: 14 * r() + 8, y: 7 * r(), z: 9 * r() }
-    this.events.push({ t: 'bail', lost })
+    this.events.push(fell ? { t: 'bail', lost, fell } : { t: 'bail', lost })
   }
 
   private bailing(dt: number) {
@@ -903,6 +995,14 @@ export class Sim {
     if (this.bailT > TUMBLE) {
       this.vx = 0
       this.vz = 0
+      // One that went over a drop is handed back where it last rolled safely.
+      if (this.park.over(this.x, this.z) || this.y < -0.05) {
+        this.x = this.safe.x
+        this.z = this.safe.z
+        this.heading = this.safe.heading
+        this.y = this.park.heightAt(this.x, this.z)
+        this.vy = 0
+      }
     }
     const ox = this.x
     const oz = this.z
@@ -915,13 +1015,13 @@ export class Sim {
         this.vz += this.wallN.z * into * 1.3
       }
     }
-    if (heightAt(this.x, this.z) > this.y + STEP_AIR) {
+    if (this.park.heightAt(this.x, this.z) > this.y + STEP_AIR) {
       this.x = ox
       this.z = oz
       this.vx *= -0.3
       this.vz *= -0.3
     }
-    const h = heightAt(this.x, this.z)
+    const h = this.park.heightAt(this.x, this.z)
     this.vy -= G * dt
     this.y += this.vy * dt
     const down = this.y <= h
@@ -957,10 +1057,10 @@ export class Sim {
     if (this.mode === 'ride') {
       const fx = Math.sin(this.heading)
       const fz = -Math.cos(this.heading)
-      const hf = heightAt(this.x + fx * 0.3, this.z + fz * 0.3)
-      const hb = heightAt(this.x - fx * 0.3, this.z - fz * 0.3)
-      const hr = heightAt(this.x - fz * 0.12, this.z + fx * 0.12)
-      const hl = heightAt(this.x + fz * 0.12, this.z - fx * 0.12)
+      const hf = this.park.heightAt(this.x + fx * 0.3, this.z + fz * 0.3)
+      const hb = this.park.heightAt(this.x - fx * 0.3, this.z - fz * 0.3)
+      const hr = this.park.heightAt(this.x - fz * 0.12, this.z + fx * 0.12)
+      const hl = this.park.heightAt(this.x + fz * 0.12, this.z - fx * 0.12)
       if (Math.abs(hf - hb) < 0.5) p = Math.atan2(hf - hb, 0.6)
       if (Math.abs(hr - hl) < 0.2) r = Math.atan2(hl - hr, 0.24)
     } else this.lean *= Math.exp(-8 * dt)

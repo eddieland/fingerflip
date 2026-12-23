@@ -2,6 +2,8 @@
 // Score turns into allowance, allowance buys parts, parts change how the board
 // rides and how it looks.
 
+import { places, type Place } from './places'
+
 export type Slot = 'deck' | 'wheels' | 'trucks' | 'grip'
 
 export type Part = {
@@ -63,6 +65,35 @@ export type Save = {
   /** Volume of the band, 0 to 1. */
   music: number
   seenHelp: boolean
+  /** Where the next session is, by place id. */
+  place: string
+  /** The goals done, by place id. */
+  goals: Record<string, string[]>
+  /** The best session in each place. */
+  bests: Record<string, number>
+}
+
+/** What a goal pays, the first time it is done. */
+export const GOAL_PAY = 25
+
+export const goalsDone = (save: Pick<Save, 'goals'>, place: string) => save.goals[place] ?? []
+
+/** Goals done, everywhere: what opens the next place. */
+export const goalsTotal = (save: Pick<Save, 'goals'>) => places.reduce((n, p) => n + goalsDone(save, p.id).length, 0)
+
+export const isOpen = (save: Pick<Save, 'goals'>, place: Place) => goalsTotal(save) >= place.needs
+
+/** The save after a session. */
+export function afterSession(old: Save, r: { place: string; score: number; bestCombo: number; goals: { id: string }[] }): Save {
+  return {
+    ...old,
+    bucks: old.bucks + bucksFor(r.score) + r.goals.length * GOAL_PAY,
+    best: Math.max(old.best, r.score),
+    bestCombo: Math.max(old.bestCombo, r.bestCombo),
+    sessions: old.sessions + 1,
+    goals: r.goals.length ? { ...old.goals, [r.place]: Array.from(new Set([...goalsDone(old, r.place), ...r.goals.map((g) => g.id)])) } : old.goals,
+    bests: { ...old.bests, [r.place]: Math.max(old.bests[r.place] ?? 0, r.score) },
+  }
 }
 
 const KEY = 'sk8:v1'
@@ -85,6 +116,9 @@ export const freshSave = (): Save => ({
   sound: DEFAULT_VOLUME,
   music: DEFAULT_VOLUME,
   seenHelp: false,
+  place: places[0].id,
+  goals: {},
+  bests: {},
 })
 
 export function loadSave(): Save {
@@ -99,8 +133,21 @@ export function loadSave(): Save {
       const id = got.equipped?.[s.id]
       if (id && owned.includes(id) && partById(id).slot === s.id) equipped[s.id] = id
     }
+    // Only goals and places that still exist. A save from before there were places skated the first one.
+    const goals: Save['goals'] = {}
+    const bests: Save['bests'] = {}
+    for (const p of places) {
+      const ids = got.goals?.[p.id]
+      if (Array.isArray(ids)) goals[p.id] = p.goals.filter((g) => ids.includes(g.id)).map((g) => g.id)
+      const best = Number(got.bests?.[p.id] ?? (got.bests || p !== places[0] ? 0 : got.best))
+      if (best > 0) bests[p.id] = best
+    }
+    const place = places.find((p) => p.id === got.place)
     return {
       ...base,
+      goals,
+      bests,
+      place: place && isOpen({ goals }, place) ? place.id : base.place,
       bucks: Math.max(0, Math.floor(Number(got.bucks) || 0)),
       best: Math.max(0, Number(got.best) || 0),
       bestCombo: Math.max(0, Number(got.bestCombo) || 0),

@@ -9,12 +9,16 @@ import { Controls, type ControlsUi } from './controls'
 import { Fingers, type Tip } from './fingers'
 import { Hand, type Project } from './hand'
 import { Particles, Sparks } from './fx'
-import { heightAt, onRug, ROOM, SHOW, START } from './park'
+import { Goals, type Goal } from './goals'
+import { relight } from './light'
+import { buildPark, type Park } from './park'
+import type { Place } from './places'
 import { Post } from './post'
 import { statsFor, type Slot } from './progress'
 import { BAIL, Sim, TUMBLE, wrap } from './sim'
 import type { Fonts } from './textures'
-import { buildWorld, type World } from './world'
+import { scenes } from './scenes'
+import { buildEnvironment, buildWorld, disposeTree, type World } from './world'
 
 export const SESSION_SECONDS = 120
 
@@ -34,13 +38,18 @@ export type Hud = {
   overtime: boolean
 }
 
-export type SessionResult = { score: number; bestCombo: number; tricks: number }
+/** `goals` is the ones done for the first time. */
+export type SessionResult = { place: string; score: number; bestCombo: number; tricks: number; goals: Goal[] }
 
 export type GameEvents = {
   hud(h: Hud): void
   trick(name: string, pts: number): void
   bank(pts: number, mult: number): void
-  bail(lost: number): void
+  /** `fell`: off the edge of the place. */
+  bail(lost: number, fell: boolean): void
+  goal(g: Goal): void
+  item(got: number, of: number): void
+  secret(name: string): void
   sessionEnd(r: SessionResult): void
 }
 
@@ -60,7 +69,12 @@ export class Game {
   private scene = new THREE.Scene()
   private camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 120)
   private post: Post
-  private world: World
+  private world!: World
+  private park!: Park
+  private goals!: Goals
+  /** The ids of the goals already done here, and the ones this session has added. */
+  private done: string[] = []
+  private fresh: Goal[] = []
   private board: Board
   private pivot = new THREE.Group()
   private fingers = new Fingers()
@@ -74,7 +88,7 @@ export class Game {
   private sparks = new Sparks(900, 9)
   private dust = new Particles(120, false, -0.3, 2.5)
   private controls: Controls
-  private sim: Sim
+  private sim!: Sim
   private mode: Mode = 'menu'
   private showSlot: Slot | null = null
   private raf = 0
@@ -85,8 +99,8 @@ export class Game {
   private ended = false
   private wheel = 0
   private shake = 0
-  private camPos = new THREE.Vector3(SHOW.x, 9, SHOW.z + 5)
-  private camAim = new THREE.Vector3(SHOW.x, 0, SHOW.z)
+  private camPos = new THREE.Vector3()
+  private camAim = new THREE.Vector3()
   private focus = new THREE.Vector3()
   private wantPos = new THREE.Vector3()
   private wantAim = new THREE.Vector3()
@@ -116,8 +130,10 @@ export class Game {
     private canvas: HTMLCanvasElement,
     touch: HTMLElement,
     ui: ControlsUi,
-    fonts: Fonts,
-    equipped: Record<Slot, string>,
+    private fonts: Fonts,
+    private equipped: Record<Slot, string>,
+    private spot: Place,
+    done: string[],
     private events: GameEvents,
   ) {
     this.still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -128,7 +144,8 @@ export class Game {
     // Count the whole frame (shadows, scene, post), not just its last pass: `frame` resets the tally.
     this.renderer.info.autoReset = false
     this.post = new Post(this.renderer)
-    this.world = buildWorld(this.scene, this.renderer, fonts)
+    this.scene.environment = buildEnvironment(this.renderer)
+    this.enter(spot, done)
 
     this.board = new Board(1, 0.29, 1, fonts)
     this.board.equip(equipped)
@@ -140,7 +157,6 @@ export class Game {
     this.pivot.add(inner)
     this.scene.add(this.pivot, this.fingers.root, this.sparks.mesh, this.dust.points)
 
-    this.sim = new Sim(statsFor(equipped))
     this.hand = new URLSearchParams(location.search).has('hand') ? new Hand() : null
     this.controls = new Controls(touch, ui, this.hand)
 
@@ -152,12 +168,40 @@ export class Game {
     this.resizeObs.observe(canvas)
     this.resize()
     document.addEventListener('visibilitychange', this.onVis)
-    // Compile every shader before the first frame is asked for, so the first push isn't a hitch (the first grind's
-    // sparks included: hidden things are skipped).
+    this.compile()
+    this.raf = requestAnimationFrame(this.frame)
+  }
+
+  /** Build a place and put a new sim in it. What was there before is freed first: a phone holds one place at a time. */
+  private enter(place: Place, done: string[]) {
+    this.world?.dispose()
+    this.spot = place
+    this.done = [...done]
+    this.park = buildPark(place)
+    this.world = buildWorld(this.scene, this.renderer, this.fonts, place, this.park)
+    if (this.low) this.world.setShadowSize(1024)
+    this.sim = new Sim(statsFor(this.equipped), undefined, this.park)
+    this.goals = new Goals(place, this.done)
+    this.audio.at(scenes[place.id].sound)
+    this.camPos.set(place.show.x, 9, place.show.z + 5)
+    this.camAim.set(place.show.x, 0, place.show.z)
+  }
+
+  /** Compile every shader before a frame is asked for, so the first push isn't a hitch (the first grind's sparks included: hidden things are skipped). */
+  private compile() {
     this.sparks.mesh.visible = this.dust.points.visible = true
     this.renderer.compile(this.scene, this.camera)
     this.sparks.mesh.visible = this.dust.points.visible = false
-    this.raf = requestAnimationFrame(this.frame)
+  }
+
+  /** Go and skate somewhere else, from the menus. It takes as long as drawing every texture in it does. */
+  setPlace(place: Place, done: string[]) {
+    if (place === this.spot) return
+    this.enter(place, done)
+    this.sparks.clear()
+    this.ended = false
+    for (const o of [this.pivot, this.fingers.root]) relight(o)
+    this.compile()
   }
 
   dispose() {
@@ -167,15 +211,8 @@ export class Game {
     this.controls.dispose()
     this.audio.dispose()
     this.post.dispose()
-    this.scene.traverse((o) => {
-      if (o instanceof THREE.Mesh || o instanceof THREE.Points) {
-        o.geometry.dispose()
-        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-          for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose()
-          m.dispose()
-        }
-      }
-    })
+    this.world.dispose()
+    disposeTree(this.scene)
     this.scene.environment?.dispose()
     this.renderer.dispose()
   }
@@ -203,17 +240,18 @@ export class Game {
   /** Where the board is and what it has scored, for a script driving a session. */
   state() {
     const { x, z, y, mode, speed, score, grindPts } = this.sim
-    return { x, z, y, mode, speed, score, grind: this.sim.grind?.name ?? null, grindPts }
+    return { place: this.spot.id, x, z, y, mode, speed, score, grind: this.sim.grind?.name ?? null, grindPts, items: this.goals.got.filter(Boolean).length, goals: this.fresh.map((g) => g.id) }
   }
 
   /** Stand the board somewhere, still, for a script driving a session to start from. */
   place(x: number, z: number, heading: number) {
-    Object.assign(this.sim, { x, z, heading, y: heightAt(x, z), s: 0 })
+    Object.assign(this.sim, { x, z, heading, y: this.park.heightAt(x, z), s: 0 })
   }
 
   // ---- what the shell asks for ----
 
   equip(equipped: Record<Slot, string>) {
+    this.equipped = equipped
     this.board.equip(equipped)
     this.sim.stats = statsFor(equipped)
   }
@@ -221,6 +259,9 @@ export class Game {
   /** Start a fresh session. */
   startSession() {
     this.sim.reset()
+    this.goals = new Goals(this.spot, this.done)
+    this.fresh = []
+    this.world.setItems(this.goals.got)
     this.scraped.length = 0
     this.time = SESSION_SECONDS
     this.ended = false
@@ -280,7 +321,7 @@ export class Game {
     const pxPerUnit = this.renderer.domElement.height / (2 * this.camPos.distanceTo(this.camAim) * TAN)
     this.sparks.update(dt, pxPerUnit, this.renderer.domElement.width, this.renderer.domElement.height)
     this.dust.update(dt, pxPerUnit, 2.2)
-    this.world.update(this.focus, this.clock, pxPerUnit)
+    this.world.update(this.focus, this.clock, pxPerUnit, dt)
     this.post.punch = Math.max(0, this.post.punch - dt * 2.5)
     this.post.render(this.scene, this.camera, this.clock)
     if (raw < 200 && !this.fixed) this.tune(raw, dt)
@@ -294,6 +335,7 @@ export class Game {
     const inp = this.hand && !typed ? this.hand.read(this.project, { x: sim.x, z: sim.z, heading: sim.heading, mode: sim.mode }) : keys
     sim.step(dt / 2, inp)
     sim.step(dt / 2, { ...inp, flick: null, release: false })
+    this.track()
 
     for (const e of sim.events) {
       switch (e.t) {
@@ -313,7 +355,7 @@ export class Game {
           this.shake = 0.22
           this.post.punch = 1
           this.buzz(70)
-          this.events.bail(e.lost)
+          this.events.bail(e.lost, !!e.fell)
           break
         case 'trick':
           this.audio.tick(sim.combo.length - 1)
@@ -354,19 +396,20 @@ export class Game {
       this.grindSparks(dt)
       this.audio.scrape(sim.speed)
     }
-    this.audio.roll(sim.speed, onRug(sim.x, sim.z), sim.mode === 'ride')
+    this.audio.roll(sim.speed, this.park.isSoft(sim.x, sim.z), sim.mode === 'ride')
 
     // The clock: when it runs out you still get to land what you're on.
     this.time -= dt
     if (this.time <= 0 && !this.ended) {
       if (!sim.combo.length || (sim.mode === 'ride' && !sim.manual)) {
         sim.settle()
+        this.track()
         for (const e of sim.events) if (e.t === 'bank') this.events.bank(e.pts, e.mult)
         sim.events.length = 0
         this.ended = true
         this.audio.bell()
         this.setMode('menu')
-        this.events.sessionEnd({ score: sim.score, bestCombo: sim.bestCombo, tricks: sim.tricksLanded })
+        this.events.sessionEnd({ place: this.spot.id, score: sim.score, bestCombo: sim.bestCombo, tricks: sim.tricksLanded, goals: this.fresh })
       }
     }
 
@@ -386,6 +429,29 @@ export class Game {
     h.grind = sim.mode === 'grind' && sim.grind ? `${sim.grind.name} +${sim.grindPts}` : ''
     h.hold = sim.railNear && this.grinds < HOLD_HINTS
     this.events.hud(h)
+  }
+
+  /** See what the sim's news (still in `sim.events`) means for the goals, and make a noise about it. */
+  private track() {
+    for (const e of this.goals.step(this.sim, this.sim.events)) {
+      if (e.t === 'goal') {
+        this.done.push(e.goal.id)
+        this.fresh.push(e.goal)
+        this.audio.goal()
+        this.buzz(40)
+        this.events.goal(e.goal)
+      } else if (e.t === 'item') {
+        const it = this.spot.items[e.i]
+        this.world.setItems(this.goals.got)
+        this.burst([it], 16, 0.6)
+        this.audio.item(e.got)
+        this.events.item(e.got, e.of)
+      } else {
+        this.world.living.secret?.()
+        this.audio.secret()
+        this.events.secret(e.name)
+      }
+    }
   }
 
   /** Where the board bears on the rail it is grinding, one point for each of the grind's contacts. */
@@ -416,7 +482,7 @@ export class Game {
     for (let i = 0; i < at.length; i++) {
       const c = at[i]
       // What they fall to: the floor either side of the rail (a ledge's top hides those that land on it).
-      const floor = Math.min(heightAt(c.x, c.z), heightAt(c.x - uz * 0.5, c.z + ux * 0.5), heightAt(c.x + uz * 0.5, c.z - ux * 0.5))
+      const floor = Math.min(this.park.heightAt(c.x, c.z), this.park.heightAt(c.x - uz * 0.5, c.z + ux * 0.5), this.park.heightAt(c.x + uz * 0.5, c.z - ux * 0.5))
       for (let n = Math.floor(each + Math.random()); n > 0; n--) {
         const back = 0.4 + Math.random() * 2.8
         const side = (Math.random() - 0.5) * 4
@@ -440,7 +506,7 @@ export class Game {
   /** Sparks thrown every way at once, off each of these points. */
   private burst(at: { x: number; y: number; z: number }[], n: number, power: number) {
     for (const c of at) {
-      const floor = heightAt(c.x, c.z)
+      const floor = this.park.heightAt(c.x, c.z)
       for (let i = 0; i < n; i++) {
         const a = Math.random() * 6.283
         const v = (1.2 + Math.random() * 3.6) * power
@@ -480,7 +546,7 @@ export class Game {
       const t = this.still ? 0.6 : this.clock
       const lift = this.mode === 'shop' ? 0.55 : 0.11
       const roll = this.showSlot === 'deck' ? Math.PI + Math.sin(t * 0.9) * 0.25 : this.showSlot === 'grip' ? Math.sin(t * 0.9) * 0.3 : this.showSlot ? 2.2 + Math.sin(t * 0.9) * 0.3 : 0
-      p.position.set(SHOW.x, lift + (this.mode === 'shop' && !this.still ? Math.sin(t * 1.7) * 0.03 : 0), SHOW.z)
+      p.position.set(this.spot.show.x, lift + (this.mode === 'shop' && !this.still ? Math.sin(t * 1.7) * 0.03 : 0), this.spot.show.z)
       p.rotation.set(this.mode === 'shop' ? 0.15 : 0, this.mode === 'shop' ? t * 0.7 : 0.5, roll)
       if (this.mode === 'shop' && !this.still) this.wheel += dt * 14
       this.board.spin(this.wheel)
@@ -569,22 +635,22 @@ export class Game {
       const vx = sim.mode === 'ride' ? Math.sin(sim.heading) * sim.s : sim.vx
       const vz = sim.mode === 'ride' ? -Math.cos(sim.heading) * sim.s : sim.vz
       // Wide enough to see what's coming, on a phone held upright or a monitor; in close for fingers on the board.
-      const wide = this.hand ? 2.9 + sp * 0.12 + sim.y * 0.4 : 5.3 + sp * 0.2 + sim.y * 0.5
+      const wide = this.hand ? 2.9 + sp * 0.12 + Math.max(0, sim.y) * 0.4 : 5.3 + sp * 0.2 + Math.max(0, sim.y) * 0.5
       const ahead = this.hand ? 0.12 : 0.34
       const dist = Math.max(wide / (2 * TAN * aspect), (wide * 1.7) / (2 * TAN))
-      const mx = ROOM.x + 0.6 - (dist * TAN * aspect) * 0.8
-      const mz = ROOM.z + 0.6 - dist * TAN * 0.8
+      const mx = this.park.room.x + 0.6 - (dist * TAN * aspect) * 0.8
+      const mz = this.park.room.z + 0.6 - dist * TAN * 0.8
       const ax = THREE.MathUtils.clamp(sim.x + vx * ahead, -Math.max(0, mx), Math.max(0, mx))
       const az = THREE.MathUtils.clamp(sim.z + vz * ahead - (this.hand ? 0.15 : 0.5), -Math.max(0, mz), Math.max(0, mz))
-      this.wantAim.set(ax, sim.y * 0.5, az)
+      this.wantAim.set(ax, Math.max(-0.5, sim.y * 0.5), az)
       this.wantPos.set(ax, dist * Math.cos(TILT), az + dist * Math.sin(TILT))
     } else {
       const shop = this.mode === 'shop'
       const dist = (shop ? 1.5 : 1.75) / (2 * TAN * Math.min(aspect, 1.3))
       const orbit = this.still ? 0.4 : Math.sin(this.clock * 0.11) * 0.7
       const el = shop ? 1.0 : 0.62
-      this.wantAim.set(SHOW.x, shop ? 0.5 : 0.1, SHOW.z)
-      this.wantPos.set(SHOW.x + Math.sin(orbit) * Math.cos(el) * dist, this.wantAim.y + Math.sin(el) * dist, SHOW.z + Math.cos(orbit) * Math.cos(el) * dist)
+      this.wantAim.set(this.spot.show.x, shop ? 0.5 : 0.1, this.spot.show.z)
+      this.wantPos.set(this.spot.show.x + Math.sin(orbit) * Math.cos(el) * dist, this.wantAim.y + Math.sin(el) * dist, this.spot.show.z + Math.cos(orbit) * Math.cos(el) * dist)
     }
     // A finger on a rolling board holds the camera still, so the board moves under it as it would on a table (and a
     // finger resting on the glass is not carried along the floor by the camera).

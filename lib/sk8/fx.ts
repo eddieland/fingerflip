@@ -204,6 +204,11 @@ export class Sparks {
   }
 
   /** A spark. `width` is in world units; the colour is its hottest (above 1 blooms); `fall` scales gravity. */
+  /** Put every one of them out. */
+  clear() {
+    this.life.fill(0)
+  }
+
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, width: number, r: number, g: number, b: number, a = 1, fall = 1, floor = 0) {
     const i = this.next
     this.next = (i + 1) % this.n

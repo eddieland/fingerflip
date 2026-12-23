@@ -76,7 +76,7 @@ export const kitchen: Place = {
     { id: 'items', t: 'items', text: 'Find the 5 toys from the cereal' },
     { id: 'offender', t: 'gap', name: 'Cereal Offender', text: 'Jump from the chopping board to the cereal box' },
     { id: 'pad', t: 'manual', secs: 0.8, on: ['cereal'], text: 'Manual the cereal box for 0.8 seconds' },
-    { id: 'knife', t: 'line', on: ['butter', 'knife'], text: 'Butter to butter knife, in one combo' },
+    { id: 'knife', t: 'line', on: ['butter', 'knife'], text: 'Jump on the butter and grind off down the knife' },
     { id: 'tray', t: 'line', on: ['cereal', 'tray-s', 'tray-n'], text: 'Cereal box to both ends of the baking tray, in one combo' },
     { id: 'edge', t: 'grind', secs: 3, on: ['front-s', 'front-n'], text: 'Grind the front edge for 3 seconds. Don\u2019t look down' },
     { id: 'secret', t: 'secret', text: 'Get up on the toaster' },

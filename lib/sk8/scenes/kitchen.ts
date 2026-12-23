@@ -68,7 +68,7 @@ function slice(w: number, t: number) {
 const crust = (k: Kit) => k.once('crust', () => std({ color: '#8a4d1a', roughness: 0.95 }))
 const toastMats = (k: Kit, buttered: boolean) => [k.once(`toast-${buttered}`, () => std({ map: A.toastTex(buttered), roughness: 0.85 })), crust(k)]
 
-const ring = (r: number, tube: number, seg = 24) => new THREE.TorusGeometry(r, tube, 5, seg).rotateX(PI / 2)
+const ring = (r: number, tube: number, seg = 20) => new THREE.TorusGeometry(r, tube, 4, seg).rotateX(PI / 2)
 const can = (r: number, h: number, seg = 26, r2 = r) => new THREE.CylinderGeometry(r2, r, h, seg)
 
 export const looks: Record<string, Look> = {
@@ -180,9 +180,9 @@ export const looks: Record<string, Look> = {
     m.position.set(s.x, s.h / 2, s.z)
     m.rotation.y = 0.35
     k.add(m)
-    const edge = new THREE.Mesh(ring(s.w / 2 - 0.02, 0.025, 40), rim)
+    const edge = new THREE.Mesh(ring(s.w / 2 - 0.02, 0.025, 32), rim)
     edge.position.set(s.x, s.h, s.z)
-    k.add(edge)
+    k.add(edge, true, false)
   },
 
   lunchbox(s, k) {
@@ -236,9 +236,9 @@ export const looks: Record<string, Look> = {
     const m = new THREE.Mesh(can(s.w / 2 - 0.12, s.h, 34, s.w / 2), [iron, std({ map: A.panTex(), roughness: 0.35 }), iron])
     m.position.set(s.x, s.h / 2, s.z)
     k.add(m)
-    const lip = new THREE.Mesh(ring(s.w / 2, 0.035, 34), iron)
+    const lip = new THREE.Mesh(ring(s.w / 2, 0.035, 30), iron)
     lip.position.set(s.x, s.h, s.z)
-    k.add(lip)
+    k.add(lip, true, false)
   },
 
   kettle(s, k) {
@@ -367,8 +367,8 @@ const railLooks: Record<string, RailLook> = {
     body.position.y = -R
     const ends = new THREE.Mesh(
       bake([
-        { g: new THREE.SphereGeometry(R, 14, 8), color: '#c98f4a', at: [full / 2 - 0.05, -R, 0], size: [1.05, 1, 1] },
-        { g: new THREE.SphereGeometry(R, 14, 8), color: '#c98f4a', at: [-full / 2 + 0.05, -R, 0], size: [1.05, 1, 1] },
+        { g: new THREE.SphereGeometry(R, 12, 6), color: '#c98f4a', at: [full / 2 - 0.05, -R, 0], size: [1.05, 1, 1] },
+        { g: new THREE.SphereGeometry(R, 12, 6), color: '#c98f4a', at: [-full / 2 + 0.05, -R, 0], size: [1.05, 1, 1] },
       ]),
       matte(k),
     )
@@ -401,8 +401,8 @@ const railLooks: Record<string, RailLook> = {
       new THREE.Mesh(
         bake([
           { g: new THREE.CylinderGeometry(0.05, 0.065, full - 0.5, 10).rotateZ(PI / 2), color: '#d39a52', at: [-0.3, -0.055, 0] },
-          { g: new THREE.SphereGeometry(1, 16, 9), color: '#dba55f', at: [full / 2 - 0.3, -0.075, 0], size: [0.42, 0.075, 0.26] },
-          { g: new THREE.SphereGeometry(1, 14, 5, 0, PI * 2, 0, PI / 2), color: '#7a3d16', at: [full / 2 - 0.28, -0.03, 0], size: [0.3, 0.03, 0.17] },
+          { g: new THREE.SphereGeometry(1, 14, 6), color: '#dba55f', at: [full / 2 - 0.3, -0.075, 0], size: [0.42, 0.075, 0.26] },
+          { g: new THREE.CircleGeometry(1, 14).rotateX(-PI / 2), color: '#6a2f10', at: [full / 2 - 0.28, 0.004, 0], size: [0.27, 1, 0.16] },
         ]),
         matte(k),
       ),
@@ -521,12 +521,12 @@ export const kitchen: SceneDef = {
           d[from + i] = Math.sin(2 * PI * (f * t + 2600 * t * t)) * Math.exp(-t * 38) * Math.min(1, t * 900)
         }
       }
-      loop(drips, level(0.05))
+      const tap = level(0.05)
+      loop(drips, tap)
       for (const n of nodes) n.start()
       return () => {
         for (const n of nodes) n.stop()
-        hum.disconnect()
-        boil.disconnect()
+        for (const g of [hum, boil, tap]) g.disconnect()
       }
     },
   },
@@ -595,7 +595,11 @@ export const kitchen: SceneDef = {
     // ---- a long way down ----
     const lino = new THREE.Mesh(new THREE.PlaneGeometry(30, 90).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: A.linoTex(30, 90) }))
     lino.position.set(room.x + 15, -DROP, 0)
-    const cat = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.84).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: A.catTex(), transparent: true, color: '#9a9a9a' }))
+    // It goes dark toward the cupboards under the counter.
+    const under = new THREE.Mesh(new THREE.PlaneGeometry(5, 90).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: A.fadeTex(), transparent: true, depthWrite: false }))
+    under.position.set(room.x + 2.1, -DROP + 0.03, 0)
+    k.add(under, true, false)
+    const cat = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.84).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: A.catTex(), transparent: true, color: '#8b8590' }))
     cat.position.set(10.1, -DROP + 0.05, 6.5)
     cat.rotation.y = 0.5
     k.add(lino, true, false)
@@ -604,6 +608,13 @@ export const kitchen: SceneDef = {
       { g: can(1.7, 0.3, 32), color: '#a3131f', at: [0, 0, 0] },
       { g: ring(1.7, 0.09, 32), color: '#c7ced5', at: [0, -0.1, 0] },
       { g: can(0.09, 0.02, 10), color: '#5e0a12', at: [0, 0.155, 0] },
+      // Its legs, splayed, which is how you can tell how far down the floor is.
+      ...[0.6, 2.5, 3.8, 5.6].map((a) => {
+        const fall = DROP - 2.4
+        const out = 1.1
+        return { g: new THREE.CylinderGeometry(0.07, 0.07, Math.hypot(fall, out), 6).rotateZ(Math.atan2(out, fall)).translate(1.3 + out / 2, -fall / 2, 0).rotateY(a), color: '#8d949c' }
+      }),
+      { g: ring(1.9, 0.06, 24), color: '#8d949c', at: [0, -3.4, 0] },
     ])
     for (const z of [14, -11.5]) {
       const m = new THREE.Mesh(stool, gloss(k))
@@ -645,7 +656,7 @@ export const kitchen: SceneDef = {
     // ---- the towel, folded, over the edge ----
     const [t] = k.park.soft
     const flat = room.x - (t.x - t.w / 2) - 0.06
-    const cloth = new THREE.PlaneGeometry(t.d, flat + 2.4, 8, 26)
+    const cloth = new THREE.PlaneGeometry(t.d, flat + 2.4, 6, 20)
     const p = cloth.attributes.position
     for (let i = 0; i < p.count; i++) {
       const across = p.getX(i)
@@ -670,7 +681,7 @@ export const kitchen: SceneDef = {
 
     // ---- loose cereal: poured out of the box, and wherever else it rolled ----
     const r = T.rng(1986)
-    const hoop = new THREE.TorusGeometry(0.075, 0.036, 4, 7).rotateX(PI / 2)
+    const hoop = new THREE.TorusGeometry(0.075, 0.035, 4, 10).rotateX(PI / 2)
     const cereal = on('cereal')
     const flakes = std({ vertexColors: true, roughness: 0.6 })
     // A mesh for each place they fell, so the ones off the screen are not drawn.
@@ -687,10 +698,10 @@ export const kitchen: SceneDef = {
       k.add(new THREE.Mesh(bake(loops), flakes))
     }
     const top = cereal.z - cereal.w / 2
-    spill(20, cereal.x, top - 0.55, 1.5, 0.45)
-    spill(11, cereal.x - 2.3, top - 0.1, 1.2, 1.3)
-    spill(6, cereal.x + 2.3, top + 0.2, 0.9, 1.6)
-    spill(5, 5.6, -6.5, 1.8, 2.2)
+    spill(16, cereal.x, top - 0.55, 1.5, 0.45)
+    spill(9, cereal.x - 2.3, top - 0.1, 1.2, 1.3)
+    spill(5, cereal.x + 2.3, top + 0.2, 0.9, 1.6)
+    spill(4, 5.6, -6.5, 1.8, 2.2)
     spill(4, -4.5, 9.4, 1.4, 1)
     spill(4, -0.6, -14.6, 1.4, 1.6)
 
@@ -701,7 +712,8 @@ export const kitchen: SceneDef = {
     k.flat(A.flourTex(), -3.7, 16, 0.2, 5.2, 5.2, { roughness: 1, ...soft })
     k.flat(A.slipTex(k.F), 4.9, -9.4, -0.22, 2.1, 2.76)
     k.flat(A.placematTex(k.F), 1.5, -17.2, 0.05, 4.4, 3.15, { roughness: 0.85 })
-    k.flat(A.noteTex(k.F), 4.2, 16.6, 0.14, 0.95, 0.95, { roughness: 0.9 })
+    k.flat(A.paperTex(k.F), 5.4, 16.9, -0.16, 2.9, 3.75, { roughness: 0.95 })
+    k.flat(A.noteTex(k.F), -1, 12.6, 0.14, 0.95, 0.95, { roughness: 0.9 })
     k.flat(A.fruitTex(k.F), 4.0, 6.2, 0.5, 0.42, 0.42, { roughness: 0.3 })
     const crumbs = k.once('crumbs', () => A.crumbTex(4, '#c98a3c', 'rgba(70,34,8,0.55)'))
     for (const [x, z, rot, w] of [
@@ -735,7 +747,7 @@ export const kitchen: SceneDef = {
           new THREE.Vector3(-7.5, 0.12, toaster.z - 1.4),
           new THREE.Vector3(-7.8, 1.5, toaster.z - 1.4),
         ]),
-        44,
+        56,
         0.035,
         4,
       ),
@@ -816,7 +828,7 @@ export const kitchen: SceneDef = {
             const life = (time * 0.32 + j / s.n) % 1
             const sway = Math.sin(time * 0.9 + j * 2.1) * 0.35 * life
             at.setXYZ(i, s.x + (life * 1.5 + sway) * s.size, s.y + life * 2.6 * s.size, s.z + (sway - life * 0.5) * s.size)
-            tint.setW(i, Math.sin(life * PI) * 0.34 * (0.6 + s.size * 0.4))
+            tint.setW(i, Math.sin(life * PI) * 0.26 * (0.6 + s.size * 0.4))
           }
         at.needsUpdate = true
         tint.needsUpdate = true

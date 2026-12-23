@@ -1033,7 +1033,27 @@ export function spillTex() {
       }
       pour(3, 6, '#8fa9b8')
       pour(0, 0, '#d5e2ee')
-      pour(-3, -5, '#fdfeff')
+      pour(-3, -5, '#f6faff')
+      // Light along the top of it.
+      c.globalCompositeOperation = 'source-atop'
+      c.strokeStyle = '#ffffff'
+      c.lineWidth = 9
+      c.lineCap = 'round'
+      c.beginPath()
+      c.ellipse(140, 180, 78, 70, 0, 3.4, 4.7)
+      c.stroke()
+      c.beginPath()
+      c.ellipse(306, 226, 80, 40, 0, 4.1, 5.3)
+      c.stroke()
+      c.fillStyle = 'rgba(120,160,190,0.28)'
+      for (const [x, y, rx, ry] of [
+        [170, 262, 92, 22],
+        [320, 282, 92, 15],
+        [452, 236, 60, 9],
+      ]) {
+        ellipse(c, x, y, rx, ry, 0.05)
+        c.fill()
+      }
     }),
   )
 }
@@ -1200,6 +1220,72 @@ export function fridgeTex(F: Fonts) {
       c.fillRect(0, 8, w, h - 16)
       speckle(c, w, h, 600, '#6b5d2a', 0.05, 0.14, 2, 3)
       label(c, 'TOP OF FRIDGE. NO SKATING', w / 2, h / 2, `33px ${F.marker}`, '#141414', -0.01)
+    }),
+  )
+}
+
+/** The front page. The milk carton should read it. */
+export function paperTex(F: Fonts) {
+  return tex(
+    canvas(480, 620, (c, w, h) => {
+      c.fillStyle = '#ece7d8'
+      c.fillRect(0, 0, w, h)
+      label(c, 'THE DAILY CRUMB', w / 2, 46, `58px ${F.head}`, '#1c1c1c')
+      c.fillStyle = '#1c1c1c'
+      c.fillRect(20, 82, w - 40, 4)
+      label(c, 'KID LATE FOR BUS', w / 2, 126, `56px ${F.head}`, '#1c1c1c')
+      label(c, 'AGAIN', w / 2, 186, `60px ${F.head}`, '#1c1c1c')
+      // The picture: a bus, leaving.
+      c.fillStyle = '#9a978c'
+      c.fillRect(24, 226, w - 48, 176)
+      c.fillStyle = '#6d6a62'
+      c.fillRect(24, 356, w - 48, 46)
+      c.fillStyle = '#e4e0d2'
+      c.beginPath()
+      rr(c, 84, 256, 250, 104, 14)
+      c.fill()
+      c.fillStyle = '#3c3b38'
+      for (let i = 0; i < 5; i++) c.fillRect(98 + i * 46, 272, 34, 32)
+      for (const x of [130, 288]) {
+        ellipse(c, x, 362, 20, 20)
+        c.fill()
+      }
+      // And who was not on it.
+      c.strokeStyle = '#1c1c1c'
+      c.lineWidth = 7
+      c.lineCap = 'round'
+      ellipse(c, 398, 292, 11, 11)
+      c.stroke()
+      c.beginPath()
+      c.moveTo(398, 304)
+      c.lineTo(404, 340)
+      c.lineTo(388, 372)
+      c.moveTo(404, 340)
+      c.lineTo(424, 364)
+      c.moveTo(370, 304)
+      c.lineTo(400, 316)
+      c.lineTo(428, 300)
+      c.stroke()
+      const r = rng(6)
+      c.fillStyle = 'rgba(28,28,28,0.5)'
+      for (let col = 0; col < 3; col++) for (let i = 0; i < 13; i++) c.fillRect(26 + col * 146, 424 + i * 14, (i % 5 === 4 ? 60 : 118) + r() * 14, 5)
+      c.fillStyle = 'rgba(0,0,0,0.1)'
+      c.fillRect(0, h / 2 - 3, w, 5)
+      speckle(c, w, h, 900, '#6b5d2a', 0.03, 0.12, 2, 3)
+    }),
+  )
+}
+
+/** Black at the left, nothing by the right. */
+export function fadeTex() {
+  return tex(
+    canvas(64, 4, (c) => {
+      const g = c.createLinearGradient(0, 0, 64, 0)
+      g.addColorStop(0, 'rgba(4,4,8,0.96)')
+      g.addColorStop(0.35, 'rgba(4,4,8,0.7)')
+      g.addColorStop(1, 'rgba(4,4,8,0)')
+      c.fillStyle = g
+      c.fillRect(0, 0, 64, 4)
     }),
   )
 }

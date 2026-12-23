@@ -120,7 +120,7 @@ export const looks: Record<string, Look> = {
   tray(s, k) {
     k.quarter(
       s,
-      k.once('tray', () => std({ map: A.trayTex(), roughness: 0.32, metalness: 0.55 })),
+      k.once('tray', () => std({ map: A.trayTex(true), roughness: 0.4, metalness: 0.15 })),
       k.once('tray-side', () => std({ color: '#6c7278', roughness: 0.4, metalness: 0.6 })),
     )
     k.coping(s, s.w / 2 - (s.deck ?? 0), 'z', s.d)
@@ -169,7 +169,7 @@ export const looks: Record<string, Look> = {
   },
 
   butter(s, k) {
-    k.box(s, std({ map: A.butterTex(k.F), roughness: 0.3 }), std({ color: '#ffd44f', roughness: 0.35 }))
+    k.box(s, std({ map: A.butterTex(k.F), roughness: 0.3 }), [std({ color: '#d98f12', roughness: 0.4 }), std({ color: '#ffd23e', roughness: 0.35 }), std({ color: '#e09a16', roughness: 0.4 }), std({ color: '#ffd23e', roughness: 0.35 })])
     // Its dish, low enough to roll over.
     stand(s, k, new RoundedBoxGeometry(s.w + 0.4, 0.07, s.d + 0.4, 1, 0.03), std({ color: '#cfe4ea', roughness: 0.08 }), 0.035)
   },
@@ -383,18 +383,22 @@ const railLooks: Record<string, RailLook> = {
     blade.lineTo(0.42, -0.05)
     blade.lineTo(0.35, -0.1)
     blade.lineTo(-full / 2 + 0.15, -0.1)
-    const steelMesh = new THREE.Mesh(bake([{ g: new THREE.ExtrudeGeometry(blade, { depth: 0.035, bevelEnabled: false, curveSegments: 6 }).rotateX(-PI / 2), color: '#e4e9ee', at: [0, -0.035, 0] }]), steel(k))
-    const grip = new THREE.Mesh(
-      bake([
-        { g: new THREE.CapsuleGeometry(0.085, full / 2 - 0.5, 3, 9).rotateZ(PI / 2), color: '#23304f', at: [full / 4 + 0.2, -0.07, 0], size: [1, 0.8, 1.1] },
-        { g: new THREE.BoxGeometry(0.06, 0.12, 0.19), color: '#b9c0c7', at: [0.44, -0.06, 0] },
-        { g: can(0.028, 0.02, 8), color: '#ffe9a8', at: [0.75, 0.002, 0] },
-        { g: can(0.028, 0.02, 8), color: '#ffe9a8', at: [1.15, 0.002, 0] },
-        { g: new THREE.BoxGeometry(0.5, 0.05, 0.17), color: '#ffdf6b', at: [-full / 2 + 0.42, -0.03, 0.02] },
-      ]),
-      gloss(k),
+    g.add(
+      new THREE.Mesh(
+        bake([
+          // Not the shared steel, which mirrors a warm room: cold, with a dark spine and one bright line down the edge.
+          { g: new THREE.ExtrudeGeometry(blade, { depth: 0.035, bevelEnabled: false, curveSegments: 4 }).rotateX(-PI / 2), color: '#93a5b8', at: [0, -0.035, 0] },
+          { g: new THREE.PlaneGeometry(full / 2 + 0.1, 0.05).rotateX(-PI / 2), color: '#33414f', at: [-full / 4 + 0.22, 0.004, 0.077] },
+          { g: new THREE.PlaneGeometry(full / 2 - 0.1, 0.022).rotateX(-PI / 2), color: '#ffffff', at: [-full / 4 + 0.22, 0.004, -0.098] },
+          { g: new THREE.CapsuleGeometry(0.085, full / 2 - 0.5, 3, 8).rotateZ(PI / 2), color: '#23304f', at: [full / 4 + 0.2, -0.07, 0], size: [1, 0.8, 1.1] },
+          { g: new THREE.BoxGeometry(0.06, 0.12, 0.19), color: '#b9c0c7', at: [0.44, -0.06, 0] },
+          { g: can(0.028, 0.02, 6), color: '#ffe9a8', at: [0.75, 0.002, 0] },
+          { g: can(0.028, 0.02, 6), color: '#ffe9a8', at: [1.15, 0.002, 0] },
+          { g: new THREE.BoxGeometry(0.5, 0.05, 0.17), color: '#ffcf3a', at: [-full / 2 + 0.42, -0.03, 0.02] },
+        ]),
+        gloss(k),
+      ),
     )
-    g.add(steelMesh, grip)
   },
   spoon(r, g, full, k) {
     g.add(
@@ -576,11 +580,11 @@ export const kitchen: SceneDef = {
     wall(9, room.z * 2, -room.x - 4.5, 0, { 0: room.z * 2 })
     wall(room.x * 2 + 9, 9, -4.5, -room.z - 4.5, { 4: room.x * 2 + 9 })
     // The end you start from is the fridge.
-    const fridge = std({ color: '#d8d2c0', roughness: 0.35 })
+    const fridge = std({ color: '#7f8c94', roughness: 0.5 })
     const f = new THREE.Mesh(new RoundedBoxGeometry(room.x * 2 + 9, WALL_H, 9, 2, 0.35), fridge)
     f.position.set(-4.5, WALL_H / 2, room.z + 4.5)
     k.add(f, true, false)
-    k.flat(A.fridgeTex(k.F), 1.7, room.z + 0.85, 0.03, 3.1, 0.58, { roughness: 0.9 })
+    k.flat(A.fridgeTex(k.F), 1.7, room.z + 0.85, 0.03, 3.1, 0.58, { roughness: 0.9, color: '#a8a496' })
 
     // ---- the front edge: a steel strip, shiny where it has been ground ----
     const trim = new THREE.Mesh(
@@ -595,11 +599,7 @@ export const kitchen: SceneDef = {
     // ---- a long way down ----
     const lino = new THREE.Mesh(new THREE.PlaneGeometry(30, 90).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: A.linoTex(30, 90) }))
     lino.position.set(room.x + 15, -DROP, 0)
-    // It goes dark toward the cupboards under the counter.
-    const under = new THREE.Mesh(new THREE.PlaneGeometry(5, 90).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: A.fadeTex(), transparent: true, depthWrite: false }))
-    under.position.set(room.x + 2.1, -DROP + 0.03, 0)
-    k.add(under, true, false)
-    const cat = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.84).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: A.catTex(), transparent: true, color: '#8b8590' }))
+    const cat = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.84).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: A.catTex(), transparent: true, color: '#a09aa4' }))
     cat.position.set(10.1, -DROP + 0.05, 6.5)
     cat.rotation.y = 0.5
     k.add(lino, true, false)
@@ -626,7 +626,7 @@ export const kitchen: SceneDef = {
     const [a, b] = ['tray-s', 'tray-n'].map((id) => k.park.solids.find((s) => s.id === id)!)
     const z0 = b.z + b.w / 2
     const z1 = a.z - a.w / 2
-    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(a.d, z1 - z0 + 0.7).rotateX(-PI / 2), k.once('tray', () => std({ map: A.trayTex(), roughness: 0.32, metalness: 0.55 })))
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(a.d, z1 - z0 + 0.7).rotateX(-PI / 2), std({ map: A.trayTex(false), roughness: 0.4, metalness: 0.15 }))
     sheet.position.set(a.x, 0.012, (z0 + z1) / 2)
     k.add(sheet, true, false)
     const long = a.z + a.w / 2 - (b.z - b.w / 2)
@@ -717,7 +717,7 @@ export const kitchen: SceneDef = {
     // ---- lying about ----
     const soft = { alphaTest: 0.01, depthWrite: false }
     const { start } = k.park
-    k.flat(A.spillTex(), 6.1, 11.5, 0, 3.7, 2.7, { roughness: 0.06 })
+    k.flat(A.spillTex(), 5.98, 11.5, 0, 3.7, 2.7, { roughness: 0.35, ...soft })
     k.flat(A.flourTex(), -3.7, 16, 0.2, 5.2, 5.2, { roughness: 1, ...soft })
     k.flat(A.slipTex(k.F), 4.9, -9.4, -0.22, 2.1, 2.76)
     k.flat(A.placematTex(k.F), 1.5, -17.2, 0.05, 4.4, 3.15, { roughness: 0.85 })

@@ -132,20 +132,32 @@ export function tileTex(w: number, h: number) {
 }
 
 /** The kitchen floor, a long way down and out of the sun: lino squares three units across. */
+/**
+ * The floor, all of it, down past the counter: lino in cream and dusty red, a long slab of window light, and the dark
+ * along the foot of the cupboards. A few pixels to the unit, so it is out of focus, as anything that far down is.
+ */
 export function linoTex(w: number, d: number) {
-  return repeat(
-    tex(
-      canvas(256, 256, (c) => {
-        checker(c, 0, 0, 256, 256, 2, 2, '#4a4438', '#1c1f24')
-        speckle(c, 256, 256, 900, '#000', 0.05, 0.2, 4, 2)
-        c.strokeStyle = 'rgba(0,0,0,0.6)'
-        c.lineWidth = 2
-        c.strokeRect(0, 0, 128, 128)
-        c.strokeRect(128, 128, 128, 128)
-      }),
-    ),
-    w / 6,
-    d / 6,
+  const P = 5
+  return tex(
+    canvas(w * P, d * P, (c, W, H) => {
+      checker(c, 0, 0, W, H, w / 3, d / 3, '#81755f', '#5e3230')
+      c.strokeStyle = 'rgba(255,214,140,0.13)'
+      c.lineCap = 'butt'
+      for (let z = -20; z < d; z += 21)
+        for (const lw of [30, 24, 18]) {
+          c.lineWidth = lw
+          c.beginPath()
+          c.moveTo(-20, z * P)
+          c.lineTo(W, (z + 15) * P)
+          c.stroke()
+        }
+      const g = c.createLinearGradient(0, 0, 6 * P, 0)
+      g.addColorStop(0, 'rgba(6,8,18,0.97)')
+      g.addColorStop(0.3, 'rgba(6,8,18,0.72)')
+      g.addColorStop(1, 'rgba(6,8,18,0)')
+      c.fillStyle = g
+      c.fillRect(0, 0, 6 * P, H)
+    }),
   )
 }
 
@@ -154,6 +166,12 @@ export function catTex() {
   return tex(
     canvas(320, 384, (c) => {
       c.clearRect(0, 0, 320, 384)
+      const shade = c.createRadialGradient(182, 280, 40, 182, 280, 118)
+      shade.addColorStop(0, 'rgba(4,6,16,0.75)')
+      shade.addColorStop(0.6, 'rgba(4,6,16,0.5)')
+      shade.addColorStop(1, 'rgba(4,6,16,0)')
+      c.fillStyle = shade
+      c.fillRect(0, 0, 320, 384)
       const fur = '#d9822b'
       const dark = '#8c4a14'
       // Tail, body, then the head turned up to look.
@@ -209,6 +227,19 @@ export function catTex() {
       c.fillStyle = '#c2455a'
       ellipse(c, 160, 142, 8, 6)
       c.fill()
+      // Lit from the window's side, and darker the further down it goes.
+      c.globalCompositeOperation = 'source-atop'
+      const warm = c.createLinearGradient(50, 60, 290, 170)
+      warm.addColorStop(0, 'rgba(255,214,130,0.4)')
+      warm.addColorStop(0.45, 'rgba(255,214,130,0)')
+      warm.addColorStop(1, 'rgba(20,16,50,0.45)')
+      c.fillStyle = warm
+      c.fillRect(0, 0, 320, 384)
+      const low = c.createLinearGradient(0, 170, 0, 370)
+      low.addColorStop(0, 'rgba(14,12,40,0)')
+      low.addColorStop(1, 'rgba(14,12,40,0.7)')
+      c.fillStyle = low
+      c.fillRect(0, 0, 320, 384)
     }),
   )
 }
@@ -421,29 +452,57 @@ export function cerealTex(F: Fonts) {
 }
 
 /** Steel that has been in the oven a few hundred times. */
-export function trayTex() {
+/** The baking tray: its flat middle, or (`curve`) a rolled end, foot at the left and lip at the right. */
+export function trayTex(curve: boolean) {
   return tex(
-    canvas(384, 640, (c, w, h) => {
+    canvas(curve ? 320 : 384, 384, (c, w, h) => {
       const r = rng(55)
-      c.fillStyle = '#b6bcc2'
-      c.fillRect(0, 0, w, h)
-      for (let i = 0; i < 900; i++) {
-        c.fillStyle = r() < 0.5 ? `rgba(255,255,255,${r() * 0.16})` : `rgba(30,36,44,${r() * 0.12})`
-        c.fillRect(0, r() * h, w, 0.6 + r() * 1.6)
-      }
-      for (let i = 0; i < 11; i++) {
-        const x = r() * w
-        const y = r() * h
-        const R = 24 + r() * 70
-        const g = c.createRadialGradient(x, y, 2, x, y, R)
-        g.addColorStop(0, `rgba(94,46,10,${0.2 + r() * 0.3})`)
-        g.addColorStop(0.75, 'rgba(94,46,10,0.12)')
-        g.addColorStop(1, 'rgba(94,46,10,0)')
+      if (curve) {
+        // The roll is shaded here, because light from one side alone leaves both ends looking flat.
+        const g = c.createLinearGradient(0, 0, w, 0)
+        g.addColorStop(0, '#6f7a85')
+        g.addColorStop(0.3, '#8f9aa5')
+        g.addColorStop(0.62, '#c3cad0')
+        g.addColorStop(0.8, '#f1f3f2')
+        g.addColorStop(0.86, '#d3d8dc')
+        g.addColorStop(1, '#c6ccd1')
         c.fillStyle = g
-        blob(c, x, y, R, R, i + 1)
-        c.fill()
+      } else c.fillStyle = '#a4aeb6'
+      c.fillRect(0, 0, w, h)
+      for (let i = 0; i < 420; i++) {
+        c.fillStyle = r() < 0.5 ? `rgba(255,255,255,${r() * 0.1})` : `rgba(30,36,44,${r() * 0.07})`
+        if (curve) c.fillRect(r() * w, 0, 0.6 + r() * 1.4, h)
+        else c.fillRect(0, r() * h, w, 0.6 + r() * 1.4)
       }
-      speckle(c, w, h, 260, '#3a1c06', 0.3, 0.8, 7, 5)
+      // Baked on for good, in the corners and along the edges, where nobody scrubs.
+      const spots = curve
+        ? [
+            [46, 40, 30],
+            [96, 352, 24],
+          ]
+        : [
+            [30, 74, 40],
+            [352, 330, 34],
+            [345, 40, 20],
+            [28, 344, 22],
+          ]
+      for (const [i, [x, y, R]] of spots.entries()) {
+        c.fillStyle = 'rgba(150,84,22,0.2)'
+        blob(c, x, y, R, R * 0.86, i + 4, 11, 0.12)
+        c.fill()
+        c.strokeStyle = 'rgba(122,60,12,0.75)'
+        c.lineWidth = 3.4
+        c.stroke()
+        c.strokeStyle = 'rgba(176,104,30,0.5)'
+        c.lineWidth = 1.6
+        blob(c, x + 2, y - 1, R * 0.7, R * 0.6, i + 9, 11, 0.14)
+        c.stroke()
+      }
+      speckle(c, w, h, 26, '#5a2c0a', 0.4, 0.8, 7, 4)
+      if (curve) {
+        c.fillStyle = '#ffffff'
+        c.fillRect(w * 0.8, 0, 5, h)
+      }
     }),
   )
 }
@@ -580,7 +639,7 @@ export function graterTex() {
 export function butterTex(F: Fonts) {
   return tex(
     canvas(240, 380, (c, w, h) => {
-      c.fillStyle = '#ffd95e'
+      c.fillStyle = '#ffcf3a'
       c.fillRect(0, 0, w, h)
       // Where the knife has been.
       for (let i = 0; i < 9; i++) {
@@ -849,26 +908,33 @@ export function hobTex(F: Fonts, rings: { x: number; y: number; r: number; on?: 
     canvas(Math.round(w * P), Math.round(d * P), (c, W, H) => {
       c.fillStyle = '#c4cad0'
       c.fillRect(0, 0, W, H)
-      c.fillStyle = '#4a525e'
+      c.fillStyle = '#4d6377'
       c.beginPath()
       rr(c, 9, 9, W - 18, H - 18, 14)
       c.fill()
-      const r = rng(77)
-      for (let i = 0; i < 160; i++) {
-        c.fillStyle = `rgba(255,255,255,${0.02 + r() * 0.05})`
-        ellipse(c, r() * W, r() * H, 1 + r() * 24, 1 + r() * 5, r() * 3)
-        c.fill()
+      // The window, in the glass: hard-edged, and the same slant as its light on the counter.
+      c.save()
+      c.beginPath()
+      rr(c, 9, 9, W - 18, H - 18, 14)
+      c.clip()
+      c.transform(1, 0.36, -0.18, 1, 0, 0)
+      for (const [x, y, w, h, a] of [
+        [0.16, 0.22, 0.2, 0.2, 0.2],
+        [0.38, 0.22, 0.2, 0.2, 0.2],
+        [0.16, 0.44, 0.2, 0.13, 0.16],
+        [0.38, 0.44, 0.2, 0.13, 0.16],
+        [0.92, 0.1, 0.07, 0.42, 0.16],
+      ]) {
+        c.fillStyle = `rgba(214,232,240,${a})`
+        c.fillRect(W * x, H * y, W * w, H * h)
       }
+      c.restore()
       for (const q of rings) {
         const x = q.x * P
         const y = q.y * P
         if (q.on) {
-          const g = c.createRadialGradient(x, y, q.r * P * 0.4, x, y, q.r * P * 1.3)
-          g.addColorStop(0, 'rgba(255,70,10,1)')
-          g.addColorStop(0.7, 'rgba(255,50,0,0.85)')
-          g.addColorStop(1, 'rgba(255,30,0,0)')
-          c.fillStyle = g
-          ellipse(c, x, y, q.r * P * 1.3, q.r * P * 1.3)
+          c.fillStyle = '#ff4208'
+          ellipse(c, x, y, q.r * P, q.r * P)
           c.fill()
         }
         c.strokeStyle = q.on ? '#ffb27a' : '#c3cad2'
@@ -882,10 +948,6 @@ export function hobTex(F: Fonts, rings: { x: number; y: number; r: number; on?: 
           c.stroke()
         }
       }
-      // Boiled over, last Tuesday.
-      c.fillStyle = 'rgba(196,150,90,0.35)'
-      blob(c, W * 0.66, H * 0.52, 62, 38, 12, 11)
-      c.fill()
       label(c, 'YES IT IS HOT', W * 0.27, H * 0.5, `28px ${F.mono}`, '#cfd6de')
     }),
   )
@@ -1045,42 +1107,40 @@ export function spillTex() {
   return tex(
     canvas(512, 384, (c) => {
       c.clearRect(0, 0, 512, 384)
-      const pour = (dx: number, dy: number, fill: string) => {
+      const pour = (dx: number, dy: number, grow: number, fill: string) => {
         c.fillStyle = fill
-        blob(c, 150 + dx, 190 + dy, 120, 110, 3, 10)
+        blob(c, 150 + dx, 190 + dy, 120 + grow, 110 + grow, 3, 10)
         c.fill()
-        blob(c, 300 + dx, 230 + dy, 120, 70, 5, 9)
+        blob(c, 300 + dx, 230 + dy, 120 + grow, 70 + grow, 5, 9)
         c.fill()
-        blob(c, 440 + dx, 214 + dy, 86, 34, 6, 9, 0.2)
+        blob(c, 450 + dx, 214 + dy, 96 + grow, 38 + grow, 6, 9, 0.2)
         c.fill()
-        ellipse(c, 330 + dx, 88 + dy, 22, 16)
+        ellipse(c, 330 + dx, 88 + dy, 22 + grow, 16 + grow)
         c.fill()
-        ellipse(c, 392 + dx, 330 + dy, 16, 12)
+        ellipse(c, 392 + dx, 330 + dy, 16 + grow, 12 + grow)
         c.fill()
-        ellipse(c, 236 + dx, 338 + dy, 11, 9)
+        ellipse(c, 236 + dx, 338 + dy, 11 + grow, 9 + grow)
         c.fill()
       }
-      pour(3, 6, '#8fa9b8')
-      pour(0, 0, '#d5e2ee')
-      pour(-3, -5, '#f6faff')
-      // Light along the top of it.
+      // Thin at its edge, where the counter shows through.
+      pour(2, 3, 4, 'rgba(40,84,104,0.45)')
+      pour(0, 0, 2, 'rgba(206,224,228,0.75)')
+      pour(0, 0, -5, '#d6dfe1')
+      // Flat, so what gives it away as wet is the window in it.
       c.globalCompositeOperation = 'source-atop'
-      c.strokeStyle = '#ffffff'
-      c.lineWidth = 9
-      c.lineCap = 'round'
-      c.beginPath()
-      c.ellipse(140, 180, 78, 70, 0, 3.4, 4.7)
-      c.stroke()
-      c.beginPath()
-      c.ellipse(306, 226, 80, 40, 0, 4.1, 5.3)
-      c.stroke()
-      c.fillStyle = 'rgba(120,160,190,0.28)'
-      for (const [x, y, rx, ry] of [
-        [170, 262, 92, 22],
-        [320, 282, 92, 15],
-        [452, 236, 60, 9],
+      c.fillStyle = '#ffffff'
+      for (const [x, y, w, h] of [
+        [84, 132, 46, 34],
+        [136, 151, 46, 34],
+        [84, 172, 46, 22],
+        [136, 191, 46, 22],
+        [284, 206, 62, 14],
       ]) {
-        ellipse(c, x, y, rx, ry, 0.05)
+        c.beginPath()
+        c.moveTo(x, y)
+        c.lineTo(x + w, y + w * 0.36)
+        c.lineTo(x + w - h * 0.2, y + w * 0.36 + h)
+        c.lineTo(x - h * 0.2, y + h)
         c.fill()
       }
     }),
@@ -1305,20 +1365,6 @@ export function paperTex(F: Fonts) {
   )
 }
 
-/** Black at the left, nothing by the right. */
-export function fadeTex() {
-  return tex(
-    canvas(64, 4, (c) => {
-      const g = c.createLinearGradient(0, 0, 64, 0)
-      g.addColorStop(0, 'rgba(4,4,8,0.96)')
-      g.addColorStop(0.35, 'rgba(4,4,8,0.7)')
-      g.addColorStop(1, 'rgba(4,4,8,0)')
-      c.fillStyle = g
-      c.fillRect(0, 0, 64, 4)
-    }),
-  )
-}
-
 /** "Drop in here", pointing up the counter. */
 export function dropInTex(F: Fonts) {
   return tex(
@@ -1374,6 +1420,9 @@ export function counterTex(feet: Foot[], X: number, Z: number) {
         ellipse(c, w - 8 - r() * r() * 26, r() * h, 1.5 + r() * 3, 6 + r() * 34)
         c.fill()
       }
+      // The gap down behind the fridge.
+      c.fillStyle = 'rgba(4,14,22,0.88)'
+      c.fillRect(0, h - 0.16 * P, w, P)
       // Drawn off to one side, and only its shadow lands on the canvas: a blur every phone has.
       const far = w * 2 + 200
       c.shadowOffsetX = far

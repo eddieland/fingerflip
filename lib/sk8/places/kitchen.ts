@@ -13,14 +13,14 @@ export const kitchen: Place = {
   needs: 3,
   room: { x: 8, z: 21 },
   drops: ['e'],
-  start: { x: 1.6, z: 19.4, heading: 0 },
+  start: { x: 1.6, z: 18.7, heading: 0 },
   show: { x: 4.9, z: 3.4 },
   // A tea towel, folded over the front edge.
   soft: [{ x: 6.3, z: 0, w: 3.4, d: 1.4 }],
   solids: [
     // The middle line, up the screen: chopping board, cereal, baking tray, toaster, eggs.
     { id: 'chop', shape: 'wedge', x: 1.6, z: 13.7, r: N, w: 3.2, d: 2.3, h: 0.8, look: 'chop' },
-    { id: 'cereal', shape: 'box', x: 1.6, z: 7.5, r: 0, w: 2.8, d: 4.6, h: 0.5, look: 'cereal', edges: 'all' },
+    { id: 'cereal', shape: 'box', x: 1.6, z: 7.5, r: N, w: 4.6, d: 2.8, h: 0.5, look: 'cereal', edges: 'long' },
     { id: 'tray-s', shape: 'quarter', x: 1.6, z: 2.7, r: S, w: 1.8, d: 3.2, h: 0.7, deck: 0.3, look: 'tray', edges: 'lip' },
     { id: 'tray-n', shape: 'quarter', x: 1.6, z: -0.5, r: N, w: 1.8, d: 3.2, h: 0.7, deck: 0.3, look: 'tray', edges: 'lip' },
     { id: 'toaster', shape: 'box', x: 1.6, z: -4.4, r: 0, w: 1.8, d: 2.8, h: 1.4, look: 'toaster', edges: 'all' },
@@ -70,9 +70,9 @@ export const kitchen: Place = {
     { name: 'Hang It Out to Dry', pts: 600, from: ['front-s', 'front-n'], to: ['front-s', 'front-n'] },
   ],
   goals: [
-    { id: 'score-1', t: 'score', pts: 5_000, text: 'Score 5,000' },
-    { id: 'score-2', t: 'score', pts: 30_000, text: 'Score 30,000' },
-    { id: 'combo', t: 'combo', pts: 8_000, text: 'Land an 8,000 point combo' },
+    { id: 'score-1', t: 'score', pts: 6_000, text: 'Score 6,000' },
+    { id: 'score-2', t: 'score', pts: 40_000, text: 'Score 40,000' },
+    { id: 'combo', t: 'combo', pts: 10_000, text: 'Land a 10,000 point combo' },
     { id: 'items', t: 'items', text: 'Find the 5 toys from the cereal' },
     { id: 'offender', t: 'gap', name: 'Cereal Offender', text: 'Jump from the chopping board to the cereal box' },
     { id: 'pad', t: 'manual', secs: 0.8, on: ['cereal'], text: 'Manual the cereal box for 0.8 seconds' },

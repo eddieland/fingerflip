@@ -187,6 +187,30 @@ const shots: Shot[] = [
       await wait("the HUD showing the grind", `/^Nosegrind \\+\\d+$/.test(document.querySelector(".sk8-grind[data-on='1']")?.textContent ?? "")`)
     },
   },
+  {
+    // The kitchen: up the chopping board and over to the cereal box, which must bank an ollie and the gap for 650, then
+    // a grind along the front edge of the counter, photographed with nothing beside it but the floor.
+    name: "kitchen",
+    path: "/?hq&place=kitchen",
+    views: [PHONE],
+    async act(page) {
+      const wait = waiter(page)
+      await page.getByRole("button", { name: "Drop in" }).click()
+      await page.keyboard.down("w")
+      await wait("near the top of the chopping board", "window.sk8.state().z < 12.7")
+      await page.keyboard.press("Space")
+      await wait("in the air", "window.sk8.state().mode === 'air'")
+      await wait("the jump to the cereal banked for 650", "window.sk8.state().score === 650")
+      await page.evaluate(() => (window as unknown as Sk8Window).sk8!.place(7.9, 16, 0))
+      await wait("rolling along the edge", "window.sk8.state().z < 14.5")
+      await page.keyboard.press("Space")
+      await wait("in the air over the edge", "window.sk8.state().mode === 'air'")
+      await page.keyboard.down("Space")
+      await wait("grinding the edge", "window.sk8.state().mode === 'grind'")
+      await page.keyboard.up("w")
+      await wait("a grind that has paid more than it starts at", "window.sk8.state().grindPts > 200")
+    },
+  },
 ]
 
 /** Wait in the page until `test` (evaluated there) is true, or throw naming `what` and where the board got to. */

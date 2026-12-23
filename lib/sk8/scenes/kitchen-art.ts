@@ -43,7 +43,7 @@ export function laminateTex(w: number, d: number) {
     tex(
       canvas(S, S, (c) => {
         const r = rng(740)
-        c.fillStyle = '#8fb5ae'
+        c.fillStyle = '#74a69f'
         c.fillRect(0, 0, S, S)
         // Fine grain first, then the chips: pale, dark, and a few of the colour the kitchen was in 1978.
         speckle(c, S, S, 9000, '#ffffff', 0.05, 0.16, 1, 2.4)
@@ -98,7 +98,7 @@ export function laminateTex(w: number, d: number) {
   )
 }
 
-/** Four by four glazed wall tiles, two of them with fruit on. */
+/** Four by four glazed wall tiles, one row of them the colour of a flowerpot. */
 export function tileTex(w: number, h: number) {
   const S = 512
   return repeat(
@@ -111,7 +111,7 @@ export function tileTex(w: number, h: number) {
         for (let i = 0; i < 4; i++)
           for (let j = 0; j < 4; j++) {
             const l = 88 + r() * 6
-            c.fillStyle = (i + j) % 4 === 0 ? `hsl(12 62% ${54 + r() * 5}%)` : `hsl(44 52% ${l}%)`
+            c.fillStyle = j === 1 ? `hsl(${i % 2 ? 12 : 200} 58% ${46 + r() * 5}%)` : `hsl(44 52% ${l}%)`
             c.beginPath()
             rr(c, i * n + 4, j * n + 4, n - 8, n - 8, 7)
             c.fill()
@@ -820,7 +820,7 @@ export function hobTex(F: Fonts, rings: { x: number; y: number; r: number; on?: 
     canvas(Math.round(w * P), Math.round(d * P), (c, W, H) => {
       c.fillStyle = '#c4cad0'
       c.fillRect(0, 0, W, H)
-      c.fillStyle = '#101216'
+      c.fillStyle = '#4a525e'
       c.beginPath()
       rr(c, 9, 9, W - 18, H - 18, 14)
       c.fill()
@@ -842,7 +842,7 @@ export function hobTex(F: Fonts, rings: { x: number; y: number; r: number; on?: 
           ellipse(c, x, y, q.r * P * 1.3, q.r * P * 1.3)
           c.fill()
         }
-        c.strokeStyle = q.on ? '#ffb27a' : '#868d96'
+        c.strokeStyle = q.on ? '#ffb27a' : '#c3cad2'
         for (const [k, lw] of [
           [1, 5],
           [0.93, 2],
@@ -855,9 +855,9 @@ export function hobTex(F: Fonts, rings: { x: number; y: number; r: number; on?: 
       }
       // Boiled over, last Tuesday.
       c.fillStyle = 'rgba(196,150,90,0.35)'
-      blob(c, W * 0.55, H * 0.5, 70, 38, 12, 11)
+      blob(c, W * 0.66, H * 0.52, 62, 38, 12, 11)
       c.fill()
-      label(c, 'HOT? ASK ME HOW', W / 2, H - 34, `26px ${F.mono}`, '#aab2bb')
+      label(c, 'YES IT IS HOT', W * 0.27, H * 0.5, `28px ${F.mono}`, '#cfd6de')
     }),
   )
 }
@@ -1031,7 +1031,8 @@ export function spillTex() {
         ellipse(c, 236 + dx, 338 + dy, 11, 9)
         c.fill()
       }
-      pour(0, 0, '#c9d6e4')
+      pour(3, 6, '#8fa9b8')
+      pour(0, 0, '#d5e2ee')
       pour(-3, -5, '#fdfeff')
     }),
   )
@@ -1093,7 +1094,7 @@ export function ringTex() {
       c.clearRect(0, 0, 192, 192)
       const r = rng(2)
       for (let i = 0; i < 5; i++) {
-        c.strokeStyle = `rgba(92,48,14,${0.3 + r() * 0.25})`
+        c.strokeStyle = `rgba(84,40,8,${0.42 + r() * 0.3})`
         c.lineWidth = 2 + r() * 5
         c.beginPath()
         c.arc(96 + r() * 3, 96 + r() * 3, 78 + r() * 5, r() * TAU, r() * TAU + 3 + r() * 3)
@@ -1113,6 +1114,92 @@ export function puffTex() {
       g.addColorStop(1, 'rgba(255,255,255,0)')
       c.fillStyle = g
       c.fillRect(0, 0, 64, 64)
+    }),
+  )
+}
+
+/** A paper placemat with a maze on it, half solved in jam. */
+export function placematTex(F: Fonts) {
+  return tex(
+    canvas(700, 500, (c, w, h) => {
+      c.fillStyle = '#fff6dc'
+      c.fillRect(0, 0, w, h)
+      c.strokeStyle = '#ff7a1a'
+      c.lineWidth = 16
+      c.strokeRect(14, 14, w - 28, h - 28)
+      label(c, 'HELP GARY FIND HIS PANTS', w / 2, 62, `46px ${F.head}`, '#d8203c')
+      // A maze that can be done: walls knocked through from a corner, one square at a time.
+      const N = 14
+      const M = 8
+      const q = 42
+      const ox = (w - N * q) / 2
+      const oy = 104
+      const r = rng(21)
+      const seen = new Set<number>([0])
+      const open = new Set<string>()
+      const trail = [0]
+      const from = new Map<number, number>()
+      while (trail.length) {
+        const at = trail[trail.length - 1]
+        const [x, y] = [at % N, Math.floor(at / N)]
+        const next = [
+          [x + 1, y],
+          [x - 1, y],
+          [x, y + 1],
+          [x, y - 1],
+        ].filter(([a, b]) => a >= 0 && b >= 0 && a < N && b < M && !seen.has(b * N + a))
+        if (!next.length) {
+          trail.pop()
+          continue
+        }
+        const [a, b] = next[Math.floor(r() * next.length)]
+        const to = b * N + a
+        seen.add(to)
+        from.set(to, at)
+        open.add(`${Math.min(at, to)}-${Math.max(at, to)}`)
+        trail.push(to)
+      }
+      // The answer, as far as anybody got.
+      const way: number[] = []
+      for (let at: number | undefined = N * M - 1; at !== undefined; at = from.get(at)) way.unshift(at)
+      c.strokeStyle = 'rgba(200,16,50,0.75)'
+      c.lineWidth = 13
+      c.lineJoin = c.lineCap = 'round'
+      c.beginPath()
+      for (const at of way.slice(0, Math.ceil(way.length * 0.6))) c.lineTo(ox + ((at % N) + 0.5) * q, oy + (Math.floor(at / N) + 0.5) * q)
+      c.stroke()
+      c.strokeStyle = '#1b2f8f'
+      c.lineWidth = 5
+      c.beginPath()
+      for (let y = 0; y < M; y++)
+        for (let x = 0; x < N; x++) {
+          const at = y * N + x
+          if (x < N - 1 && !open.has(`${at}-${at + 1}`)) {
+            c.moveTo(ox + (x + 1) * q, oy + y * q)
+            c.lineTo(ox + (x + 1) * q, oy + (y + 1) * q)
+          }
+          if (y < M - 1 && !open.has(`${at}-${at + N}`)) {
+            c.moveTo(ox + x * q, oy + (y + 1) * q)
+            c.lineTo(ox + (x + 1) * q, oy + (y + 1) * q)
+          }
+        }
+      c.rect(ox, oy, N * q, M * q)
+      c.stroke()
+      label(c, 'GARY', ox + 21, oy + 21, `17px ${F.head}`, '#111')
+      label(c, 'PANTS', ox + N * q - 21, oy + M * q - 21, `14px ${F.head}`, '#111')
+      speckle(c, w, h, 300, '#8a5a20', 0.1, 0.4, 9, 5)
+    }),
+  )
+}
+
+/** Masking tape, on top of the fridge. */
+export function fridgeTex(F: Fonts) {
+  return tex(
+    canvas(512, 96, (c, w, h) => {
+      c.fillStyle = '#e9dfb8'
+      c.fillRect(0, 8, w, h - 16)
+      speckle(c, w, h, 600, '#6b5d2a', 0.05, 0.14, 2, 3)
+      label(c, 'TOP OF FRIDGE. NO SKATING', w / 2, h / 2, `33px ${F.marker}`, '#141414', -0.01)
     }),
   )
 }

@@ -6,7 +6,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { std, type Kit, type Look, type RailLook, type Std } from '../kit'
+import { std, type Kit, type Look, type RailLook } from '../kit'
 import { DROP, WALL_H, type Solid } from '../park'
 import * as T from '../textures'
 import * as A from './kitchen-art'

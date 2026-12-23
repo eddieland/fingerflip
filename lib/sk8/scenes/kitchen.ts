@@ -147,7 +147,7 @@ export const looks: Record<string, Look> = {
   /** A dozen, shut: the humps are the lid's. */
   eggs(s, k) {
     const pulp = '#a9b0a6'
-    const hump = new THREE.SphereGeometry(1, 11, 4, 0, PI * 2, 0, PI / 2)
+    const hump = new THREE.SphereGeometry(1, 10, 3, 0, PI * 2, 0, PI / 2)
     const parts: Part[] = [
       { g: new THREE.BoxGeometry(s.w, 0.34, s.d), color: '#8d958c', at: [0, 0.17, 0] },
       { g: new THREE.BoxGeometry(s.w - 0.1, 0.24, s.d - 0.1), color: pulp, at: [0, 0.46, 0] },
@@ -171,7 +171,7 @@ export const looks: Record<string, Look> = {
   butter(s, k) {
     k.box(s, std({ map: A.butterTex(k.F), roughness: 0.3 }), std({ color: '#ffd44f', roughness: 0.35 }))
     // Its dish, low enough to roll over.
-    stand(s, k, new RoundedBoxGeometry(s.w + 0.4, 0.07, s.d + 0.4, 2, 0.03), std({ color: '#cfe4ea', roughness: 0.08 }), 0.035)
+    stand(s, k, new RoundedBoxGeometry(s.w + 0.4, 0.07, s.d + 0.4, 1, 0.03), std({ color: '#cfe4ea', roughness: 0.08 }), 0.035)
   },
 
   plate(s, k) {
@@ -187,7 +187,7 @@ export const looks: Record<string, Look> = {
 
   lunchbox(s, k) {
     const tin = std({ color: '#c9ced4', roughness: 0.3, metalness: 0.6 })
-    const m = new THREE.Mesh(new RoundedBoxGeometry(s.w, s.h, s.d, 2, 0.08), [tin, tin, std({ map: A.lunchboxTex(k.F), roughness: 0.3 }), tin, tin, tin])
+    const m = new THREE.Mesh(new RoundedBoxGeometry(s.w, s.h, s.d, 1, 0.08), [tin, tin, std({ map: A.lunchboxTex(k.F), roughness: 0.3 }), tin, tin, tin])
     m.position.set(s.x, s.h / 2, s.z)
     k.add(m)
     stand(
@@ -223,7 +223,7 @@ export const looks: Record<string, Look> = {
       k,
       bake([
         { g: ring(r - 0.012, 0.03), color: '#ff6a5e', at: [0, s.h, 0] },
-        { g: new THREE.TorusGeometry(0.24, 0.055, 7, 16, PI), color: '#e8322d', at: [r - 0.02, s.h * 0.52, 0], rot: [0, 0, -PI / 2] },
+        { g: new THREE.TorusGeometry(0.24, 0.055, 5, 11, PI), color: '#e8322d', at: [r - 0.02, s.h * 0.52, 0], rot: [0, 0, -PI / 2] },
         { g: new THREE.CircleGeometry(r - 0.02, 26).rotateX(-PI / 2), color: '#b5713a', at: [0, s.h * 0.84, 0] },
         { g: ring(r * 0.55, 0.012, 20), color: '#e0b080', at: [0.03, s.h * 0.84, 0.02] },
       ]),
@@ -267,7 +267,7 @@ export const looks: Record<string, Look> = {
       k,
       bake([
         { g: new THREE.SphereGeometry(0.13, 12, 8), color: '#d8203c', at: [0, 1.52, 0] },
-        { g: new THREE.TorusGeometry(0.62, 0.075, 7, 20, PI), color: '#d8203c', at: [0, 1.12, 0], rot: [0, 0.35, 0] },
+        { g: new THREE.TorusGeometry(0.62, 0.075, 6, 16, PI), color: '#d8203c', at: [0, 1.12, 0], rot: [0, 0.35, 0] },
         { g: can(0.12, 0.12, 10), color: '#d8203c', at: [1.28, 1.24, 0], rot: [0, 0, -0.9] },
       ]),
       gloss(k),
@@ -386,7 +386,7 @@ const railLooks: Record<string, RailLook> = {
     const steelMesh = new THREE.Mesh(bake([{ g: new THREE.ExtrudeGeometry(blade, { depth: 0.035, bevelEnabled: false, curveSegments: 6 }).rotateX(-PI / 2), color: '#e4e9ee', at: [0, -0.035, 0] }]), steel(k))
     const grip = new THREE.Mesh(
       bake([
-        { g: new THREE.CapsuleGeometry(0.085, full / 2 - 0.5, 4, 12).rotateZ(PI / 2), color: '#23304f', at: [full / 4 + 0.2, -0.07, 0], size: [1, 0.8, 1.1] },
+        { g: new THREE.CapsuleGeometry(0.085, full / 2 - 0.5, 3, 9).rotateZ(PI / 2), color: '#23304f', at: [full / 4 + 0.2, -0.07, 0], size: [1, 0.8, 1.1] },
         { g: new THREE.BoxGeometry(0.06, 0.12, 0.19), color: '#b9c0c7', at: [0.44, -0.06, 0] },
         { g: can(0.028, 0.02, 8), color: '#ffe9a8', at: [0.75, 0.002, 0] },
         { g: can(0.028, 0.02, 8), color: '#ffe9a8', at: [1.15, 0.002, 0] },
@@ -401,7 +401,7 @@ const railLooks: Record<string, RailLook> = {
       new THREE.Mesh(
         bake([
           { g: new THREE.CylinderGeometry(0.05, 0.065, full - 0.5, 10).rotateZ(PI / 2), color: '#d39a52', at: [-0.3, -0.055, 0] },
-          { g: new THREE.SphereGeometry(1, 14, 6), color: '#dba55f', at: [full / 2 - 0.3, -0.075, 0], size: [0.42, 0.075, 0.26] },
+          { g: new THREE.SphereGeometry(1, 12, 5), color: '#dba55f', at: [full / 2 - 0.3, -0.075, 0], size: [0.42, 0.075, 0.26] },
           { g: new THREE.CircleGeometry(1, 14).rotateX(-PI / 2), color: '#6a2f10', at: [full / 2 - 0.28, 0.004, 0], size: [0.27, 1, 0.16] },
         ]),
         matte(k),
@@ -418,7 +418,7 @@ const railLooks: Record<string, RailLook> = {
     g.add(
       new THREE.Mesh(
         bake([
-          { g: new RoundedBoxGeometry(full - 0.3, 0.1, 0.22, 2, 0.04), color: '#17181b', at: [0.15, -0.05, 0] },
+          { g: new THREE.BoxGeometry(full - 0.3, 0.1, 0.22), color: '#17181b', at: [0.15, -0.05, 0] },
           { g: new THREE.BoxGeometry(0.5, 0.05, 0.12), color: '#a8b0b8', at: [-full / 2 + 0.2, -0.05, 0] },
           { g: ring(0.055, 0.014, 12), color: '#c9ced4', at: [full / 2 - 0.12, 0.002, 0] },
         ]),
@@ -681,7 +681,7 @@ export const kitchen: SceneDef = {
 
     // ---- loose cereal: poured out of the box, and wherever else it rolled ----
     const r = T.rng(1986)
-    const hoop = new THREE.TorusGeometry(0.075, 0.035, 4, 10).rotateX(PI / 2)
+    const hoop = new THREE.TorusGeometry(0.075, 0.037, 3, 10).rotateX(PI / 2)
     const cereal = on('cereal')
     const flakes = std({ vertexColors: true, roughness: 0.6 })
     // A mesh for each place they fell, so the ones off the screen are not drawn.

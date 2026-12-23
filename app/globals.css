@@ -187,6 +187,16 @@ html:has(.sk8) body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
+/* A screen that may be taller than a phone on its side: it scrolls. Centre inside it with auto margins, which never push the top out of reach. */
+.sk8-tall {
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
+.sk8-tall > * {
+  flex-shrink: 0;
+}
+
 .sk8-panel {
   position: relative;
   width: 100%;

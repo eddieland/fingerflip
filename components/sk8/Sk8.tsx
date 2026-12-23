@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
 import type { Game, Hud, SessionResult } from "@/lib/sk8/game"
 import { placeById, places } from "@/lib/sk8/places"
-import { afterSession, freshSave, goalsDone, goalsTotal, isOpen, loadSave, parts, slots, statBars, storeSave, type Part, type Save, type Slot } from "@/lib/sk8/progress"
+import { afterGoal, afterSession, freshSave, goalsDone, goalsTotal, GOAL_PAY, isOpen, loadSave, parts, slots, statBars, storeSave, type Part, type Save, type Slot } from "@/lib/sk8/progress"
 import type { Fonts } from "@/lib/sk8/textures"
 import { flickTricks, rankFor } from "@/lib/sk8/tricks"
 
@@ -42,6 +42,11 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
 
   const game = useRef<Game | null>(null)
   const saveRef = useRef(save)
+  /** The save as the session started, to say what it opened. */
+  const before = useRef(save)
+  /** The screen as it is now, for whatever finishes later. */
+  const screenRef = useRef(screen)
+  screenRef.current = screen
   const canvas = useRef<HTMLCanvasElement>(null)
   const touch = useRef<HTMLDivElement>(null)
   const stick = useRef<HTMLDivElement>(null)
@@ -65,9 +70,9 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
   const shown = useRef({ score: -1, time: "", combo: "", pts: "", meter: -2, grind: "-", hold: true })
 
   const commit = useCallback((next: Save) => {
-    saveRef.current = next
-    setSave(next)
-    storeSave(next)
+    const kept = storeSave(next)
+    saveRef.current = kept
+    setSave(kept)
   }, [])
 
   // Build the game once the fonts its textures are drawn with have arrived.
@@ -133,13 +138,21 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
       }
     }
 
-    /** A strip of tape under the score: a goal done, an item found. */
-    const note = (text: string, kind = "") => {
+    /** A strip of tape under the score: a goal done, an item found. One at a time, and none of them missed. */
+    const notes: [string, string][] = []
+    let noting: ReturnType<typeof setTimeout> | null = null
+    const showNote = () => {
       const el = goalEl.current
-      if (!el) return
-      el.textContent = text
-      el.dataset.kind = kind
+      const next = notes.shift()
+      noting = null
+      if (!el || !next) return
+      ;[el.textContent, el.dataset.kind] = next
       replay(el, "sk8-note-in")
+      noting = setTimeout(showNote, notes.length ? 1300 : 1900)
+    }
+    const note = (text: string, kind = "") => {
+      notes.push([text, kind])
+      if (!noting) showNote()
     }
 
     ;(async () => {
@@ -175,7 +188,10 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
               replay(bailEl.current, "sk8-stamp")
             }
           },
-          goal: (g) => note(`✓ ${g.text}`, "goal"),
+          goal(g) {
+            commit(afterGoal(saveRef.current, saveRef.current.place, g.id))
+            note(`✓ ${g.text}`, "goal")
+          },
           item: (got, of) => {
             const [one, many] = placeById(saveRef.current.place).itemName
             if (got < of) note(`${got} of ${of} ${of === 1 ? one : many}`)
@@ -185,8 +201,8 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
             const old = saveRef.current
             const next = afterSession(old, r)
             commit(next)
-            const opened = places.filter((p) => isOpen(next, p) && !isOpen(old, p)).map((p) => p.name)
-            setResult({ ...r, bucks: next.bucks - old.bucks, best: r.score > (old.bests[r.place] ?? 0), opened })
+            const opened = places.filter((p) => isOpen(next, p) && !isOpen(before.current, p)).map((p) => p.name)
+            setResult({ ...r, bucks: next.bucks - old.bucks + r.goals.length * GOAL_PAY, best: r.score > (old.bests[r.place] ?? 0), opened })
             setScreen("results")
           },
         })
@@ -205,6 +221,7 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
 
     return () => {
       dead = true
+      if (noting) clearTimeout(noting)
       html.style.overscrollBehavior = prev
       made?.dispose()
       game.current = null
@@ -223,6 +240,7 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
       setScreen("help")
       return
     }
+    before.current = saveRef.current
     g.startSession()
     // The pilot's gestures are new to everyone: say them every session.
     setHint(saveRef.current.sessions < 2 || hand)
@@ -258,10 +276,17 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
     setMoving(true)
     requestAnimationFrame(() =>
       setTimeout(() => {
-        g.setPlace(place, goalsDone(s, id))
-        commit({ ...saveRef.current, place: id })
-        setMoving(false)
-        then()
+        try {
+          g.setPlace(place, goalsDone(saveRef.current, id))
+          commit({ ...saveRef.current, place: id })
+          // Unless they have gone back while it was being built.
+          if (screenRef.current === "spots") then()
+        } catch (err) {
+          console.error(err)
+          setScreen("error")
+        } finally {
+          setMoving(false)
+        }
       }, 30),
     )
   }
@@ -547,11 +572,11 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
       )}
 
       {screen === "paused" && (
-        <div className="sk8-screen items-center justify-center bg-black/70 px-6">
-          <div className="sk8-head sk8-title text-[72px]">Paused</div>
+        <div className="sk8-screen sk8-tall items-center bg-black/70 px-6">
+          <div className="sk8-head sk8-title mt-auto text-[72px]">Paused</div>
           <p className="mb-3 mt-1 text-[17px]">mom is calling. hold on.</p>
           <div className="sk8-card mb-4 w-full max-w-xs !p-3">{goalList(here.id)}</div>
-          <div className="flex w-full max-w-xs flex-col gap-3">
+          <div className="mb-auto flex w-full max-w-xs flex-col gap-3 pb-3">
             <button type="button" className="sk8-btn sk8-btn-hot text-[30px]" onClick={() => go("play")}>
               Keep skating
             </button>
@@ -618,7 +643,7 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
       )}
 
       {screen === "spots" && (
-        <div className="sk8-screen justify-between">
+        <div className="sk8-screen sk8-tall">
           <header className="flex items-start justify-between px-4 pt-4">
             <button type="button" className="sk8-chip" onClick={() => go("title")}>
               ← BACK
@@ -629,7 +654,7 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
               <b className="text-[34px] text-sk-tape">{total}</b>
             </div>
           </header>
-          <div className="sk8-panel !pb-4">
+          <div className="sk8-panel !mt-auto !pb-4">
             <div className="sk8-spots" role="tablist" aria-label="Places to skate">
               {places.map((p) => {
                 const open = isOpen(save, p)

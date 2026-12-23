@@ -31,7 +31,7 @@ export type Light = {
    * `t` (seconds). It runs for every lit pixel on a phone: a few sines and smoothsteps, no loops.
    */
   cookie: string
-  /** The motes hanging in the beams: their colour, and how much of it. None if it is 0. */
+  /** The motes hanging in the beams: their colour (added to the picture as it is, not converted from sRGB), and how much of it. None if it is 0. */
   dust: { color: string; amount: number }
 }
 

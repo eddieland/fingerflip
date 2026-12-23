@@ -93,7 +93,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, F:
   const dustGeo = new THREE.BufferGeometry()
   dustGeo.setAttribute('position', new THREE.BufferAttribute(seeds, 3))
   dustGeo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1))
-  const dustU = { uTint: { value: new THREE.Color(l.dust.color).multiplyScalar(l.dust.amount) }, uCenter: { value: new THREE.Vector3() }, uPx: { value: 100 }, uSkTime: lightUniforms.uSkTime }
+  const dustU = { uTint: { value: new THREE.Color().setStyle(l.dust.color, THREE.LinearSRGBColorSpace).multiplyScalar(l.dust.amount) }, uCenter: { value: new THREE.Vector3() }, uPx: { value: 100 }, uSkTime: lightUniforms.uSkTime }
   const dust = new THREE.Points(
     dustGeo,
     new THREE.ShaderMaterial({

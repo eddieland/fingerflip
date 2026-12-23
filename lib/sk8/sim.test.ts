@@ -501,3 +501,41 @@ test('a named transfer pays once a combo, for leaving one thing and landing on t
   )
   assert.ok(!log.includes('bail'))
 })
+
+test('an ollie up and back down on one thing is no transfer', () => {
+  const twins = buildPark({
+    room: { x: 8, z: 4 },
+    start: { x: 0, z: 0, heading: 0 },
+    solids: [0, 3].map((x) => ({ id: `t${x}`, shape: 'box' as const, x, z: 0, r: 0, w: 1.9, d: 1.9, h: 0.25, look: 'none' })),
+    rails: [],
+    gaps: [{ name: 'Across', pts: 300, from: ['t0', 't3'], to: ['t0', 't3'] }],
+  })
+  const sim = new Sim(statsFor(freshSave().equipped), 1, twins)
+  const names: string[] = []
+  sim.step(DT, { ...IDLE, release: true })
+  for (let i = 0; i < 200; i++) {
+    sim.step(DT, IDLE)
+    for (const e of sim.events) if (e.t === 'trick') names.push(e.name)
+    sim.events.length = 0
+  }
+  assert.deepEqual(names, ['Ollie'])
+})
+
+test('a board that fell off the bottom of a ramp is handed back on the flat, not on the ramp to fall again', () => {
+  const chute = buildPark({
+    room: { x: 6, z: 5 },
+    drops: ['s'],
+    start: { x: 0, z: 0, heading: 0 },
+    solids: [{ id: 'chute', shape: 'wedge', x: 0, z: 3.4, r: Math.PI / 2, w: 3.2, d: 2, h: 0.9, look: 'none' }],
+    rails: [],
+  })
+  const sim = new Sim(statsFor(freshSave().equipped), 1, chute)
+  Object.assign(sim, { x: 0, z: 2.2, y: chute.heightAt(0, 2.2), heading: Math.PI, s: 3 })
+  let falls = 0
+  for (let i = 0; i < 120 * 12; i++) {
+    sim.step(DT, IDLE)
+    for (const e of sim.events) if (e.t === 'bail') falls++
+    sim.events.length = 0
+  }
+  assert.equal(falls, 1)
+})

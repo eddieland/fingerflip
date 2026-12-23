@@ -83,15 +83,21 @@ export const goalsTotal = (save: Pick<Save, 'goals'>) => places.reduce((n, p) =>
 
 export const isOpen = (save: Pick<Save, 'goals'>, place: Place) => goalsTotal(save) >= place.needs
 
-/** The save after a session. */
-export function afterSession(old: Save, r: { place: string; score: number; bestCombo: number; goals: { id: string }[] }): Save {
+/** The save after a goal: kept and paid for the moment it is done, so quitting (or closing the tab) loses nothing. */
+export function afterGoal(old: Save, place: string, id: string): Save {
+  const done = goalsDone(old, place)
+  if (done.includes(id)) return old
+  return { ...old, bucks: old.bucks + GOAL_PAY, goals: { ...old.goals, [place]: [...done, id] } }
+}
+
+/** The save after a session. Its goals were paid as they were done. */
+export function afterSession(old: Save, r: { place: string; score: number; bestCombo: number }): Save {
   return {
     ...old,
-    bucks: old.bucks + bucksFor(r.score) + r.goals.length * GOAL_PAY,
+    bucks: old.bucks + bucksFor(r.score),
     best: Math.max(old.best, r.score),
     bestCombo: Math.max(old.bestCombo, r.bestCombo),
     sessions: old.sessions + 1,
-    goals: r.goals.length ? { ...old.goals, [r.place]: Array.from(new Set([...goalsDone(old, r.place), ...r.goals.map((g) => g.id)])) } : old.goals,
     bests: { ...old.bests, [r.place]: Math.max(old.bests[r.place] ?? 0, r.score) },
   }
 }
@@ -163,12 +169,26 @@ export function loadSave(): Save {
   }
 }
 
-export function storeSave(save: Save) {
+/** Keep the save, and return what was kept: goals and bests that another tab has stored since are never lost. */
+export function storeSave(save: Save): Save {
   try {
+    if (localStorage.getItem(KEY)) {
+      const got = loadSave()
+      const goals = { ...save.goals }
+      const bests = { ...save.bests }
+      for (const p of places) {
+        const ids = new Set([...goalsDone(save, p.id), ...goalsDone(got, p.id)])
+        if (ids.size) goals[p.id] = [...ids]
+        const best = Math.max(bests[p.id] ?? 0, got.bests[p.id] ?? 0)
+        if (best > 0) bests[p.id] = best
+      }
+      save = { ...save, goals, bests }
+    }
     localStorage.setItem(KEY, JSON.stringify(save))
   } catch {
     // Private mode or a full disk: the session still plays, it just isn't kept.
   }
+  return save
 }
 
 /** A session's score as allowance. */

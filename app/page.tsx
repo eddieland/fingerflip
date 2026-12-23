@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next"
 import { Anton, Permanent_Marker, VT323 } from "next/font/google"
 import { Sk8 } from "@/components/sk8/Sk8"
+import { readChanges } from "@/lib/changelog"
 
 // Anton for the skate-mag headlines, Permanent Marker for everything a kid
 // wrote in Sharpie, VT323 for the camcorder's on-screen display.
@@ -35,7 +36,7 @@ export const viewport: Viewport = {
 export default function Sk8Page() {
   return (
     <div className={`${head.variable} ${marker.variable} ${mono.variable}`}>
-      <Sk8 fonts={{ head: head.style.fontFamily, marker: marker.style.fontFamily, mono: mono.style.fontFamily }} />
+      <Sk8 fonts={{ head: head.style.fontFamily, marker: marker.style.fontFamily, mono: mono.style.fontFamily }} newest={readChanges()[0]?.at ?? ""} />
     </div>
   )
 }

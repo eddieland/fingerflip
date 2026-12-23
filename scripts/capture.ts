@@ -72,6 +72,38 @@ const shots: Shot[] = [
     },
   },
   {
+    // What changed, for someone who last looked a while ago: a dot on the cassette, nothing loaded before it is opened,
+    // no commit hash, and the focus back on the cassette once Escape has closed it.
+    name: "tape",
+    path: "/?hq",
+    views: [DESKTOP, PHONE],
+    async act(page) {
+      const door = page.getByRole("button", { name: /what's new/ })
+      if (await door.locator("[data-dot]").count()) throw new Error("a first visit is told there is something new")
+      await page.evaluate(() => localStorage.setItem("sk8:changes", "2026-12-20T00:00:00.000Z"))
+      await page.reload()
+      await door.locator("[data-dot]").waitFor({ timeout: 60_000 })
+      if (await page.evaluate(() => performance.getEntriesByType("resource").some((r) => r.name.endsWith("/changelog.json")))) throw new Error("the tape log loaded before it was opened")
+      await door.focus()
+      await page.keyboard.press("Enter")
+      const log = page.getByRole("dialog")
+      await log.locator("li").first().waitFor()
+      const hash = (await log.innerText()).match(/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b|#\d+/)
+      if (hash) throw new Error(`the tape log says ${hash[0]}`)
+      await page.keyboard.press("Escape")
+      await log.waitFor({ state: "hidden" })
+      if (!(await door.evaluate((el) => el === document.activeElement))) throw new Error("closing the tape log did not give the cassette the focus back")
+      if (await door.locator("[data-dot]").count()) throw new Error("the dot stayed after the tape log was read")
+      // Again for the picture, with something new in it.
+      await page.evaluate(() => localStorage.setItem("sk8:changes", "2026-12-20T00:00:00.000Z"))
+      await page.reload()
+      await door.locator("[data-dot]").waitFor({ timeout: 60_000 })
+      await door.click()
+      await log.locator("li").first().waitFor()
+      await page.waitForTimeout(600)
+    },
+  },
+  {
     // Where to skate next: the places, and what there is to do in the one that is picked.
     name: "spots",
     path: "/?hq",

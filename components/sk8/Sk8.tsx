@@ -6,6 +6,7 @@
 // straight to the DOM through refs, so React only renders when a screen changes.
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
+import { Tape } from "@/components/sk8/Tape"
 import type { Game, Hud, SessionResult } from "@/lib/sk8/game"
 import { placeById, places } from "@/lib/sk8/places"
 import { afterGoal, afterSession, freshSave, goalsDone, goalsTotal, GOAL_PAY, isOpen, loadSave, parts, slots, statBars, storeSave, type Part, type Save, type Slot } from "@/lib/sk8/progress"
@@ -25,7 +26,8 @@ function replay(el: HTMLElement | null, cls: string) {
   el.classList.add(cls)
 }
 
-export function Sk8({ fonts }: { fonts: Fonts }) {
+/** `newest` is when the game last changed, for the tape log (lib/changelog.ts). */
+export function Sk8({ fonts, newest }: { fonts: Fonts; newest: string }) {
   const [screen, setScreen] = useState<Screen>("loading")
   const [save, setSave] = useState<Save>(freshSave)
   const [result, setResult] = useState<(SessionResult & { bucks: number; best: boolean; opened: string[] }) | null>(null)
@@ -525,26 +527,29 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
       {screen === "title" && (
         <div className="sk8-screen justify-between">
           <header className="px-5 pt-6 text-center">
-            <div ref={mixerEl} className="relative flex justify-end">
-              <button
-                type="button"
-                className="sk8-chip flex items-center gap-1.5 !px-2.5"
-                aria-expanded={mixer}
-                aria-controls="sk8-mixer"
-                aria-label="Volume"
-                onClick={() => setMixer((m) => !m)}
-              >
-                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="square">
-                  <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" strokeLinejoin="round" />
-                  {silent ? <path d="M16 9l5 6m0-6l-5 6" /> : <path d="M16 8.5a5 5 0 0 1 0 7M19 5.5a9 9 0 0 1 0 13" />}
-                </svg>
-                {silent ? "OFF" : "VOL"}
-              </button>
-              {mixer && (
-                <div id="sk8-mixer" className="sk8-mixer absolute right-0 top-full z-10 mt-2">
-                  {volumes}
-                </div>
-              )}
+            <div className="flex justify-between">
+              <Tape newest={newest} />
+              <div ref={mixerEl} className="relative ml-auto">
+                <button
+                  type="button"
+                  className="sk8-chip flex items-center gap-1.5 !px-2.5"
+                  aria-expanded={mixer}
+                  aria-controls="sk8-mixer"
+                  aria-label="Volume"
+                  onClick={() => setMixer((m) => !m)}
+                >
+                  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="square">
+                    <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" strokeLinejoin="round" />
+                    {silent ? <path d="M16 9l5 6m0-6l-5 6" /> : <path d="M16 8.5a5 5 0 0 1 0 7M19 5.5a9 9 0 0 1 0 13" />}
+                  </svg>
+                  {silent ? "OFF" : "VOL"}
+                </button>
+                {mixer && (
+                  <div id="sk8-mixer" className="sk8-mixer absolute right-0 top-full z-10 mt-2">
+                    {volumes}
+                  </div>
+                )}
+              </div>
             </div>
             <h1 className="sk8-head sk8-title mt-3 text-[clamp(64px,23vw,128px)] leading-[0.82]">
               Finger

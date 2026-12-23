@@ -32,7 +32,7 @@ A dependency change keeps `pnpm-lock.yaml` in step, and names every dependency w
 - Record in the repository what a future session needs (a decision, a trap, a measurement): nothing else is kept.
 - After a change to what is drawn, run `pnpm capture`, the only thing that looks at the canvas, and open the screenshots. It draws in software, so it says what is drawn, never how fast.
 - A change to the physics or a room gets a test in `sim.test.ts` or `park.test.ts`. After any change to `park.ts` or `sim.ts` run `pnpm sk8 check`, with a few thousand sessions for a change to the collisions.
-- A new CI job goes in the `needs` of `ci-passed`, the one required check.
+- A new CI job goes in the `needs` of `ci-passed`, the one required check. The repository's settings and rulesets are managed as code in another repository, not by hand.
 
 ## Rules
 

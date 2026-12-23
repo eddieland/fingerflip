@@ -810,7 +810,7 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
               )}
             </div>
             <ul className="mt-3 list-disc space-y-1 pl-5 text-[15px] leading-tight">
-              <li>Every trick before you roll away adds to the multiplier. To keep one going: hold a manual, <b>swipe back</b> with the left thumb as you land to swivel, or <b>tap</b> right after bumping a wall to pop off it.</li>
+              <li>Every trick before you roll away adds to the multiplier. To keep one going: hold a manual, <b>swipe back</b> with the left thumb as you land to swivel, or bump a wall, let go of it and <b>tap</b> to pop off.</li>
               <li>Land with your thumb <b>up</b> to bank the combo. Land mid-flip and you lose it.</li>
               <li>You have two minutes until the bell. Points become allowance for the shop.</li>
               <li className="max-sm:hidden">Keyboard: WASD or arrows, space, and I J K L (U O N M for the diagonals).</li>
@@ -821,12 +821,14 @@ export function Sk8({ fonts }: { fonts: Fonts }) {
             </div>
             <ul className="sk8-specials mt-2">
               {specials.map((s) => (
-                <li key={s.name}>
+                <li key={s.name} className="whitespace-nowrap">
                   <i>{s.keys.map((k) => ARROWS[k]).join("")}</i>
                   {s.name}
+                  {s.big && "*"}
                 </li>
               ))}
             </ul>
+            <p className="mt-1 text-[14px] leading-tight">* wants a ramp, or a better deck.</p>
             <button type="button" className="sk8-btn sk8-btn-hot sticky bottom-0 mt-4 w-full text-[28px]" onClick={closeHelp}>
               {back === "play" ? "Let's go" : "Got it"}
             </button>

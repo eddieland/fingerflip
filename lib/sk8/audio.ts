@@ -294,6 +294,26 @@ export class Audio {
     for (let i = 0; i <= top; i++) this.tone(midi(76 + [0, 4, 7, 12, 16][i]), midi(76 + [0, 4, 7, 12, 16][i]), 0.14, 0.2, 'square', i * 0.055)
   }
 
+  /** The stoke meter filling: a power chord run up the neck, over a cymbal. */
+  stoked() {
+    this.burst(5200, 0.7, 0.7, 0.3, 'highpass')
+    ;[52, 59, 64, 71, 76].forEach((n, i) => this.tone(midi(n), midi(n), 0.3, 0.2, 'sawtooth', i * 0.06))
+  }
+
+  /** The second flick taking: a whip round, going up, and a chime on the end of it. */
+  special() {
+    this.burst(1100, 0.8, 0.16, 0.5)
+    this.burst(3600, 1.5, 0.14, 0.4, 'bandpass', 0.07)
+    this.tone(330, 1320, 0.16, 0.24, 'square')
+    this.tone(midi(88), midi(88), 0.22, 0.16, 'triangle', 0.15)
+  }
+
+  /** Four little wheels dragged sideways: a squeak and a scrub. */
+  swivel() {
+    this.burst(1500, 3, 0.17, 0.6)
+    this.tone(900, 620, 0.13, 0.12, 'triangle', 0.02)
+  }
+
   /** Something picked up: a rising ping for each. */
   item(n: number) {
     const f = midi(76 + [0, 2, 4, 7, 9, 12][Math.min(5, n - 1)])

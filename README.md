@@ -9,7 +9,7 @@ to ollie, flicks for a flip trick, and holds to manual or grind. On a keyboard: 
 hold, and IJKL with UONM to flick.
 
 Built with Next.js 16, React 19, TypeScript 7, Tailwind CSS 4 and three.js. Nothing is loaded: every texture is drawn
-on a canvas and every sound is synthesised. Deployed on Vercel, which builds a preview for every pull request.
+on a canvas and every sound is synthesised. Deployed on Vercel, which builds a preview of a pull request that has the label `preview`.
 
 It used to be `/sk8` on eddie.land; it moved here so its CI runs in the open.
 

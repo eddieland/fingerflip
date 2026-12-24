@@ -26,7 +26,7 @@ Fingerflip, a 3D fingerboarding game for phones, drawn with three.js and served 
 - Node.js 26 (see `.nvmrc`; `engines` in `package.json` tells Vercel)
 - TypeScript errors fail the build. TypeScript 7 is the native compiler and has no JS API; Next.js type-checks the build through the `tsc` CLI. ESLint is not set up (Next.js 16 no longer lints during builds)
 - Tailwind CSS 4, configured in CSS: there is no `tailwind.config.ts`. `app/globals.css` maps the page variables to colours in `@theme inline` (inline so the page's scope class re-colours the utilities inside it) and restores the two Tailwind 3 defaults the pages rely on (gray-200 borders, a pointer over buttons)
-- Deployed on Vercel from `main`, with a preview for every pull request; Vercel builds, so Actions never deploys
+- Deployed on Vercel from `main`, with a preview of a pull request that has the label `preview`; Vercel builds, so Actions never deploys
 - Image optimization disabled (`unoptimized: true`)
 - `@vercel/analytics` is in the root layout; `pnpm capture` ignores the console error a local server gives for its script
 - CI (`.github/workflows/ci.yml`) installs from the lockfile with `--frozen-lockfile`, then runs `pnpm typecheck`, `pnpm test`, `pnpm sk8 check`, `pnpm build` and `pnpm capture`, and lints the workflows with actionlint and zizmor. `ci-passed` is the one check the ruleset requires: a new job goes in its `needs`
